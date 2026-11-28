@@ -321,7 +321,7 @@ export default function InvestorDialogueExperience({ projects, projectsLoaded }:
             <div className="flex items-center gap-2 border-b border-white/10 bg-white/[.035] px-4 py-3 sm:px-6">
               <span className="rounded-md bg-[#2563eb] px-3 py-1.5 text-[9px] font-bold uppercase tracking-[.15em] text-white">Truvi Owner</span>
               <span className="text-[10px] text-white/40">{mode === "CHAT" ? conversation?.publicCode : "A guided introduction"}</span>
-              {mode === "CHAT" && (
+              {mode === "CHAT" && conversation && (
                 <span className={"ml-auto inline-flex items-center gap-1.5 text-[10px] " + (conversation.status === "WAITING_OWNER" ? "text-amber-200" : conversation.status === "CLOSED" ? "text-white/40" : "text-emerald-200")}>
                   <span className={"size-1.5 rounded-full " + (conversation.status === "WAITING_OWNER" ? "bg-amber-300" : conversation.status === "CLOSED" ? "bg-white/30" : "bg-emerald-400")} />
                   {conversation.status === "WAITING_OWNER" ? "Waiting for owner reply" : conversation.status === "WAITING_INVESTOR" ? "Owner has replied" : "Conversation closed"}
