@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft, Check, CheckCheck, Clock3, MessageCircle, MessageSquare,
-  Phone, RefreshCw, Send, ShieldCheck, UserRound, X,
+  ArrowLeft, Check, Clock3, MessageCircle, MessageSquare,
+  Phone, RefreshCw, Send, ShieldCheck, X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
