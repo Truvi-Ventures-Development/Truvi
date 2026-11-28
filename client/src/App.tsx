@@ -119,6 +119,7 @@ const ProjectsMapPage = lazy(() => import("@/pages/ProjectsMapPage"));
 const ThreeDViewPage = lazy(() => import("@/pages/ThreeDViewPage"));
 
 const AdminEnquiriesPage = lazy(() => import("@/pages/admin/AdminEnquiriesPage"));
+const AdminInvestorConversationsPage = lazy(() => import("@/pages/admin/AdminInvestorConversationsPage"));
 const AdminCallsPage = lazy(() => import("@/pages/admin/AdminCallsPage"));
 const AdminVouchersPage = lazy(() => import("@/pages/admin/AdminVouchersPage"));
 const AdminAmbassadorTasksPage = lazy(() => import("@/pages/admin/AdminAmbassadorTasksPage"));
@@ -437,6 +438,7 @@ export default function App() {
           <Route path="meetings" element={<ProtectedRoute roles={["ADMIN"]}><AdminMeetingsPage /></ProtectedRoute>} />
           <Route path="listings/:id" element={<ProtectedRoute roles={["ADMIN"]}><AdminProjectManagePage /></ProtectedRoute>} />
           <Route path="enquiries" element={<ProtectedRoute roles={["ADMIN"]}><AdminEnquiriesPage /></ProtectedRoute>} />
+          <Route path="investor-conversations" element={<ProtectedRoute roles={["ADMIN"]}><AdminInvestorConversationsPage /></ProtectedRoute>} />
           <Route path="calls" element={<ProtectedRoute roles={["ADMIN"]}><AdminCallsPage /></ProtectedRoute>} />
           <Route path="vouchers" element={<ProtectedRoute roles={["ADMIN"]}><AdminVouchersPage /></ProtectedRoute>} />
           <Route path="revenue" element={<ProtectedRoute roles={["ADMIN"]}><AdminRevenuePage /></ProtectedRoute>} />
