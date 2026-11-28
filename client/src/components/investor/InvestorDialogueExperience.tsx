@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  ArrowRight, CheckCircle2, ChevronRight, LockKeyhole, MessageCircle,
-  Plus, Send, ShieldCheck, Sparkles, X,
+  ArrowRight, ChevronRight, LockKeyhole, MessageCircle,
+  Plus, Send, ShieldCheck, Sparkles,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api";
