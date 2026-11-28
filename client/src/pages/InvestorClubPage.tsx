@@ -62,13 +62,13 @@ const benefits = [
 ];
 
 const faqs = [
-  { q: "What is Truvi Investor Club?", a: "Truvi Investor Club is an information and relationship ecosystem intended to connect interested investors with selected real-estate project information, land opportunities and development partners. Registration records interest only." },
+  { q: "What is Truvi Investor Club?", a: "Truvi Investor Club connects interested investors with selected real-estate project information, land opportunities and development partners. The Owner’s Room lets investors start a private, two-way conversation with the Truvi team about an opportunity." },
   { q: "How does a project SPV model work?", a: "A special purpose vehicle is a separate legal entity established for a defined project. Its ownership, governance, permitted activities, investor eligibility and economics depend on the final structure and applicable law. No SPV or investment offer is created by submitting this form." },
   { q: "How is land identified and evaluated?", a: "Evaluation may consider location, connectivity, title and encumbrance records, applicable approvals, acquisition cost, feasibility, market demand and potential exit routes. Any diligence outcome depends on the evidence reviewed." },
   { q: "How are developer partners selected?", a: "Potential partners may be evaluated on relevant execution experience, financial and operational capacity, project references, delivery plan and proposed joint-venture terms. No partner is represented as appointed unless verified and disclosed." },
   { q: "How are project returns calculated and distributed?", a: "Any project outcome would be calculated using the applicable project's definitive agreements, realised cash flows, costs, taxes and distribution waterfall. There is no standard return and no return is guaranteed." },
   { q: "What are the potential risks?", a: "Real-estate projects may face title or approval issues, construction delays, cost escalation, market and liquidity risk, counterparty failure, financing risk, regulatory changes and loss of capital. Review project-specific risk disclosures and obtain independent advice." },
-  { q: "How do I speak with the Truvi owner?", a: "Send a private conversation request on this page or start a WhatsApp chat with Truvi. Your request is routed to the owner/team enquiry inbox for follow-up. It does not create an investor account, KYC profile or investment commitment." },
+  { q: "How do I speak with the Truvi owner?", a: "Open the Owner’s Room, choose what you want to discuss and send your first message. Your conversation is saved privately and the owner replies in the same chat. It does not create an investment offer or commitment." },
   { q: "Are returns or capital appreciation guaranteed?", a: "No. Returns, rental income, resale values and capital appreciation are uncertain and are not guaranteed by Truvi or any developer." },
 ];
 
