@@ -96,6 +96,10 @@ function notifyAdmins(event: string, data: unknown) {
   }
 }
 
+function routeId(value: string | string[] | undefined): string {
+  return Array.isArray(value) ? value[0] ?? "" : value ?? "";
+}
+
 async function findConversation(id: string) {
   if (!isValidId(id)) return null;
   const [conversation] = await getDb()
@@ -198,7 +202,7 @@ router.post("/", enquiryLimiter, optionalAuthenticate, async (req: AuthedRequest
 });
 
 router.get("/:id/messages", async (req: AuthedRequest, res) => {
-  const conversation = await findConversation(req.params.id);
+  const conversation = await findConversation(routeId(req.params.id));
   if (!conversation || !hasConversationAccess(req, conversation._id, conversation.accessTokenHash)) {
     return res.status(404).json({ error: "This conversation could not be found on this device." });
   }
@@ -221,7 +225,7 @@ router.post("/:id/messages", askLimiter, async (req: AuthedRequest, res) => {
   const parsed = messageSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Write a message before sending." });
 
-  const conversation = await findConversation(req.params.id);
+  const conversation = await findConversation(routeId(req.params.id));
   if (!conversation || !hasConversationAccess(req, conversation._id, conversation.accessTokenHash)) {
     return res.status(404).json({ error: "This conversation could not be found on this device." });
   }
@@ -273,7 +277,7 @@ router.get("/admin", authenticate, requireRole("ADMIN"), async (_req: AuthedRequ
 });
 
 router.get("/admin/:id/messages", authenticate, requireRole("ADMIN"), async (req: AuthedRequest, res) => {
-  const conversation = await findConversation(req.params.id);
+  const conversation = await findConversation(routeId(req.params.id));
   if (!conversation) return res.status(404).json({ error: "Conversation not found." });
 
   const db = getDb();
@@ -295,7 +299,7 @@ router.post("/admin/:id/messages", authenticate, requireRole("ADMIN"), adminLimi
   const parsed = messageSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Write a reply before sending." });
 
-  const conversation = await findConversation(req.params.id);
+  const conversation = await findConversation(routeId(req.params.id));
   if (!conversation) return res.status(404).json({ error: "Conversation not found." });
 
   const [owner] = await getDb()
@@ -339,7 +343,7 @@ router.post("/admin/:id/messages", authenticate, requireRole("ADMIN"), adminLimi
 router.patch("/admin/:id/status", authenticate, requireRole("ADMIN"), adminLimiter, async (req: AuthedRequest, res) => {
   const parsed = statusSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Choose a valid conversation status." });
-  const conversation = await findConversation(req.params.id);
+  const conversation = await findConversation(routeId(req.params.id));
   if (!conversation) return res.status(404).json({ error: "Conversation not found." });
 
   const [updated] = await getDb().update(investorConversations)
