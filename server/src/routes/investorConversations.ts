@@ -37,7 +37,7 @@ const topicSchema = z.enum([
 const startConversationSchema = z.object({
   investorName: z.string().trim().min(2).max(120),
   investorEmail: z.string().trim().email().max(254),
-  investorPhone: z.string().trim().regex(/^\\+?[0-9][0-9\\s()-]{7,18}$/, "Enter a valid phone number"),
+  investorPhone: z.string().trim().regex(/^\+?[0-9][0-9\s()-]{7,18}$/, "Enter a valid phone number"),
   topic: topicSchema,
   projectId: z.string().uuid().optional().nullable(),
   firstMessage: z.string().trim().min(1).max(2000),
