@@ -2044,7 +2044,7 @@ async function ensureSchema(db: Db): Promise<void> {
     // high-entropy browser capability token whose SHA-256 hash is stored here.
     `CREATE TABLE IF NOT EXISTS "investor_conversations" (
        "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-       "public_code" text NOT NULL UNIQUE,
+       "public_code" text NOT NULL,
        "investor_user_id" uuid REFERENCES "users"("id") ON DELETE SET NULL,
        "investor_name" text NOT NULL,
        "investor_email" text NOT NULL,
@@ -2053,7 +2053,7 @@ async function ensureSchema(db: Db): Promise<void> {
        "project_id" uuid REFERENCES "projects"("id") ON DELETE SET NULL,
        "project_name" text,
        "status" text NOT NULL DEFAULT 'WAITING_OWNER',
-       "access_token_hash" text NOT NULL UNIQUE,
+       "access_token_hash" text NOT NULL,
        "last_message_preview" text NOT NULL DEFAULT '',
        "unread_owner_count" integer NOT NULL DEFAULT 1,
        "unread_investor_count" integer NOT NULL DEFAULT 0,
@@ -2063,6 +2063,8 @@ async function ensureSchema(db: Db): Promise<void> {
        "created_at" timestamptz NOT NULL DEFAULT now(),
        "updated_at" timestamptz NOT NULL DEFAULT now()
      )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "investor_conversations_code_uidx" ON "investor_conversations" ("public_code")`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "investor_conversations_token_uidx" ON "investor_conversations" ("access_token_hash")`,
     `CREATE INDEX IF NOT EXISTS "investor_conversations_status_last_message_idx" ON "investor_conversations" ("status", "last_message_at")`,
     `CREATE INDEX IF NOT EXISTS "investor_conversations_investor_user_idx" ON "investor_conversations" ("investor_user_id", "created_at")`,
     `CREATE TABLE IF NOT EXISTS "investor_conversation_messages" (
