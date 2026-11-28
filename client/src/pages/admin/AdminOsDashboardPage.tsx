@@ -288,7 +288,7 @@ const WORKSPACES: WorkspaceLink[] = [
   { label: "Offers", icon: BadgePercent, path: "/admin/offers", group: "Pipeline" },
   { label: "Meetings", icon: Calendar, path: "/admin/meetings", group: "Pipeline" },
   { label: "Enquiries", icon: MessageSquare, path: "/admin/enquiries", group: "Pipeline" },
-  { label: "Investor Conversations", icon: MessageCircle, path: "/admin/investor-conversations", group: "Pipeline" },
+  { label: "Investor Conversations", icon: MessageSquare, path: "/admin/investor-conversations", group: "Pipeline" },
   { label: "Call Management", icon: PhoneCall, path: "/admin/calls", group: "Pipeline" },
 
   // Capital & Growth
