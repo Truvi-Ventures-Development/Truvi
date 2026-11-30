@@ -203,7 +203,7 @@ export function SiteNav({ global = false, hideBack = false, transparent = false 
       style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 1rem)" }}
     >
       <div
-        className={`truvi-global-nav-surface mx-auto flex w-full items-center justify-between gap-2 rounded-full glass px-4 py-2.5 sm:px-5 ${pathname === "/" || pathname === "/investor-club" ? "max-w-[1096px]" : "max-w-[1048px]"}`}
+        className={`truvi-global-nav-surface mx-auto flex w-full flex-nowrap items-center justify-between gap-4 rounded-full glass px-4 py-2.5 sm:px-5 ${pathname === "/" || pathname === "/investor-club" ? "max-w-[1400px]" : "max-w-[1320px]"}`}
         /* Keep the default surface opaque enough for readability; the homepage
            can opt into a little more transparency to reveal its cityscape. */
         style={{ backgroundColor: transparent ? "rgba(10,13,20,0.76)" : "rgba(10,13,20,0.9)" }}
@@ -219,9 +219,9 @@ export function SiteNav({ global = false, hideBack = false, transparent = false 
         </div>
 
         {/* Desktop links — centered so the bar stays balanced whatever the count */}
-        <nav className="hidden min-w-0 flex-1 items-center justify-center gap-3 text-[11px] uppercase tracking-[0.12em] text-muted-foreground xl:flex xl:gap-4 xl:text-xs xl:tracking-[0.14em]">
+        <nav className="hidden min-w-0 flex-1 items-center justify-center gap-3 text-[10px] uppercase tracking-[0.08em] text-muted-foreground xl:flex xl:gap-3 2xl:gap-4 2xl:text-[11px] 2xl:tracking-[0.1em]">
           {visibleLinks.map((link) => (
-            <NavItem key={link.label} link={link} onNavigate={close} className="whitespace-nowrap transition-colors hover:text-foreground" />
+            <NavItem key={link.label} link={link} onNavigate={close} className="shrink-0 whitespace-nowrap transition-colors hover:text-foreground" />
           ))}
         </nav>
 
