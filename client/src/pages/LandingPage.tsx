@@ -780,7 +780,7 @@ function usePublicStats() {
 function publicNetworkTiles(stats: PublicStats) {
   return [
     { label: "Developers", value: stats.developers, suffix: "+" },
-    { label: "Channel Partners", value: stats.channelPartners, suffix: "+" },
+    { label: "Projects", value: stats.liveProjects, suffix: "+" },
     { label: "Cities", value: stats.cities, suffix: "" },
     { label: "Verified Projects", value: stats.verifiedProjects, suffix: "" },
   ].filter((tile) => tile.value > 0);
