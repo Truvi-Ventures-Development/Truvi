@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import {
   ArrowRight, ArrowUpRight, BadgeCheck, Building2, CheckCircle2,
   ChevronDown, Compass, FileCheck2, Handshake, Landmark, Layers3, MapPin,
-  MessageCircle, Network, Sparkles, Target, TrendingUp, Users, Wallet,
+  Network, Sparkles, Target, TrendingUp, Users, Wallet,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import InvestorDialogueExperience from "@/components/investor/InvestorDialogueExperience";
