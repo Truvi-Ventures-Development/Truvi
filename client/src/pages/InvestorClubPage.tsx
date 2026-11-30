@@ -132,7 +132,7 @@ export default function InvestorClubPage() {
         <div className="absolute inset-0 -z-0 opacity-70 [background-image:radial-gradient(ellipse_at_50%_0%,rgba(59,130,246,.22),transparent_58%)]" />
         <div className="relative z-10 mx-auto max-w-7xl">
           <span className="inline-flex items-center gap-2 rounded-full border border-[#d7ad69]/35 bg-[#d7ad69]/[.08] px-4 py-2 text-[10px] font-semibold uppercase tracking-[.2em] text-[#f0d8aa] sm:text-xs">
-            <Sparkles size={13} /> Truvi Ventures · Private member experience
+            <Sparkles size={13} /> Truvi Ventures · Interactive member experience
           </span>
           <h1 className="mt-6 max-w-5xl font-display text-4xl font-medium leading-[1.06] tracking-[-.045em] text-white sm:text-5xl md:text-6xl lg:text-7xl">
             Step inside the
