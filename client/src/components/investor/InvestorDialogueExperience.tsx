@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  ArrowRight, ChevronRight, LockKeyhole, MessageCircle,
+  ArrowRight, LockKeyhole, MessageCircle,
   Plus, Send, ShieldCheck, Sparkles,
 } from "lucide-react";
 import { Link } from "react-router-dom";
@@ -196,7 +196,7 @@ export default function InvestorDialogueExperience({ projects, projectsLoaded }:
           <div className="flex items-center gap-3">
             <span className="grid size-10 place-items-center rounded-full border border-[#60a5fa]/35 bg-[#2563eb]/15 text-[#93c5fd]"><MessageCircle size={19} /></span>
             <div>
-              <p className="text-sm font-semibold text-white">TRUVI · Owner's Room</p>
+              <p className="text-sm font-semibold text-white">TRUVI · Investor Club</p>
               <p className="text-[9px] font-semibold uppercase tracking-[.19em] text-white/40">Private investor conversation</p>
             </div>
           </div>
@@ -205,7 +205,7 @@ export default function InvestorDialogueExperience({ projects, projectsLoaded }:
           </div>
         </div>
 
-        <InvestorClubWorld onStartConversation={(nextTopic) => { setTopic(nextTopic); setMode("DETAILS"); }} />
+        {mode !== "CHAT" && <InvestorClubWorld onStartConversation={(nextTopic) => { setTopic(nextTopic); setMode("DETAILS"); }} />}
 
         <div className="relative z-10 -mt-2 px-3 pb-4 sm:px-6 sm:pb-7">
           <div className="overflow-hidden rounded-2xl border border-white/15 bg-[#0b1b30]/95 shadow-2xl backdrop-blur-xl sm:rounded-3xl">
