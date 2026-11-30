@@ -373,7 +373,7 @@ export default function InvestorClubWorld({ onStartConversation }: Props) {
           <p className="mt-0.5 text-[10px] text-white/65">A place to meet, explore and connect</p>
         </div>
         <div className="rounded-full border border-white/40 bg-[#102b40]/80 px-3 py-2 text-[9px] font-semibold uppercase tracking-[.14em] text-white/90 shadow-lg backdrop-blur-lg">
-          <Compass size={12} className="mr-1.5 inline-block text-[#d7b878]" /> Private member space
+          <Compass size={12} className="mr-1.5 inline-block text-[#d7b878]" /> Interactive Investor World
         </div>
       </div>
 
