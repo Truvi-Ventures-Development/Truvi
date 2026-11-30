@@ -423,7 +423,7 @@ export default function InvestorClubWorld({ onStartConversation }: Props) {
               <p className="text-sm leading-6 text-white/85">{selected.dialogue}</p>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <button type="button" onClick={() => setSelected(null)} className="text-xs text-white/55 transition hover:text-white">Keep exploring</button>
-                <button type="button" onClick={() => onStartConversation(selected.topic)} className="inline-flex items-center gap-2 rounded-full bg-[#d7ad69] px-5 py-2.5 text-xs font-bold text-[#17283a] transition hover:bg-[#e8c98e]">
+                <button type="button" onClick={() => { const nextTopic = selected.topic; setSelected(null); onStartConversation(nextTopic); }} className="inline-flex items-center gap-2 rounded-full bg-[#d7ad69] px-5 py-2.5 text-xs font-bold text-[#17283a] transition hover:bg-[#e8c98e]">
                   {selected.action} <MessageCircle size={14} />
                 </button>
               </div>
