@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
-  ArrowDown, ArrowRight, ArrowUpRight, BadgeCheck, Building2, CheckCircle2,
+  ArrowRight, ArrowUpRight, BadgeCheck, Building2, CheckCircle2,
   ChevronDown, Compass, FileCheck2, Handshake, Landmark, Layers3, MapPin,
   MessageCircle, Network, Sparkles, Target, TrendingUp, Users, Wallet,
 } from "lucide-react";
@@ -128,61 +128,20 @@ export default function InvestorClubPage() {
 
   return (
     <main className="investor-club-page min-h-screen overflow-hidden bg-[#071321] text-white">
-      <section className="relative isolate min-h-[700px] overflow-hidden bg-[#071321] lg:min-h-[calc(100svh-5.5rem)]">
-        <img
-          src="/images/truvi-projects-dark-bg.jpg"
-          alt="Modern commercial skyline at dusk"
-          fetchPriority="high"
-          className="absolute inset-0 z-0 h-full w-full object-cover object-center"
-        />
-        <div className="absolute inset-0 z-10 bg-gradient-to-b from-[#071321]/35 via-[#071321]/50 to-[#071321]/90" />
-        <div className="absolute inset-0 z-10 bg-gradient-to-r from-[#071321]/55 via-[#071321]/25 to-[#071321]/55" />
-        <div className="absolute inset-0 z-10 opacity-30 [background-image:radial-gradient(circle_at_50%_38%,rgba(59,130,246,0.22),transparent_38%)]" />
-
-        <div className="relative z-20 flex min-h-[700px] items-center lg:min-h-[calc(100svh-5.5rem)]">
-          <div className="mx-auto flex max-w-7xl flex-col items-center px-5 py-14 text-center sm:px-8 sm:py-16 lg:py-20">
-            <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.65, ease: [0.2, 0.8, 0.2, 1] }} className="flex max-w-4xl flex-col items-center">
-              <span className="inline-flex items-center gap-2 rounded-full border border-[#60a5fa]/35 bg-[#3b82f6]/10 px-4 py-2 text-[10px] font-semibold uppercase tracking-[.2em] text-[#dbeafe] backdrop-blur-md sm:text-xs">
-                <Sparkles size={13} className="text-[#60a5fa]" /> Private investor conversations · Truvi Ventures
-              </span>
-              <h1 className="mt-7 max-w-5xl font-display text-5xl font-medium leading-[1.04] tracking-[-.045em] text-white sm:text-6xl md:text-7xl lg:text-[84px]">
-                Your investment goals.
-                <span className="block italic text-[#60a5fa]">A direct conversation.</span>
-              </h1>
-              <p className="mt-7 max-w-2xl text-sm leading-7 text-white/75 sm:text-base sm:leading-8">
-                Talk directly with Truvi about the projects, locations and investment structures you are exploring. Share your questions, then continue the discussion privately with our owner and team.
-              </p>
-              <div className="mt-9 flex w-full flex-col justify-center gap-3 sm:w-auto sm:flex-row">
-                <button onClick={() => scrollTo("register")} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-[#3b82f6] px-7 py-3 text-sm font-semibold text-white shadow-xl shadow-[#3b82f6]/15 transition hover:-translate-y-0.5 hover:bg-[#2563eb]">
-                  Talk to the owner <MessageCircle size={16} />
-                </button>
-                <button onClick={() => scrollTo("projects")} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full border border-white/35 bg-white/[.06] px-7 py-3 text-sm font-semibold text-white backdrop-blur-md transition hover:border-[#60a5fa]/60 hover:bg-white/10">
-                  Explore projects <ArrowUpRight size={16} />
-                </button>
-              </div>
-            </motion.div>
-
-            <div className="mt-16 grid w-full max-w-4xl gap-3 text-left sm:grid-cols-3">
-              {[
-                { icon: Landmark, title: "Project-level focus", copy: "Explore opportunities in their individual project context." },
-                { icon: FileCheck2, title: "Diligence-led process", copy: "Bring title, approvals and feasibility into the conversation." },
-                { icon: MessageCircle, title: "Direct owner discussion", copy: "Share your questions and discuss next steps privately with Truvi." },
-              ].map((item) => {
-                const Icon = item.icon;
-                return (
-                  <div key={item.title} className="flex items-start gap-3 rounded-2xl border border-white/15 bg-[#071321]/55 p-4 backdrop-blur-lg sm:p-5">
-                    <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-[#60a5fa]/25 bg-[#3b82f6]/10 text-[#60a5fa]"><Icon size={19} /></span>
-                    <span><span className="block text-sm font-semibold text-white">{item.title}</span><span className="mt-1 block text-xs leading-5 text-white/60">{item.copy}</span></span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+      <section className="relative isolate overflow-hidden bg-[#071321] px-5 pb-8 pt-12 text-white sm:px-8 sm:pb-10 sm:pt-16">
+        <div className="absolute inset-0 -z-0 opacity-70 [background-image:radial-gradient(ellipse_at_50%_0%,rgba(59,130,246,.22),transparent_58%)]" />
+        <div className="relative z-10 mx-auto max-w-7xl">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#d7ad69]/35 bg-[#d7ad69]/[.08] px-4 py-2 text-[10px] font-semibold uppercase tracking-[.2em] text-[#f0d8aa] sm:text-xs">
+            <Sparkles size={13} /> Truvi Ventures · Interactive member experience
+          </span>
+          <h1 className="mt-6 max-w-5xl font-display text-4xl font-medium leading-[1.06] tracking-[-.045em] text-white sm:text-5xl md:text-6xl lg:text-7xl">
+            Step inside the
+            <span className="block italic text-[#d7ad69]">Truvi Investor Club.</span>
+          </h1>
+          <p className="mt-5 max-w-2xl text-sm leading-7 text-white/65 sm:text-base sm:leading-8">
+            Explore the club, meet the people behind each opportunity, discover projects and open a private conversation with the right Truvi contact.
+          </p>
         </div>
-
-        <button onClick={() => scrollTo("register")} className="absolute bottom-5 left-1/2 z-20 hidden -translate-x-1/2 flex-col items-center gap-2 text-[9px] font-semibold uppercase tracking-[.25em] text-white/55 transition hover:text-[#60a5fa] md:flex">
-          Scroll to explore <span className="grid size-8 place-items-center rounded-full border border-white/20"><ArrowDown size={14} /></span>
-        </button>
       </section>
 
       <InvestorDialogueExperience projects={projects} projectsLoaded={projectsLoaded} />

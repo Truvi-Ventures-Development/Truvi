@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  ArrowRight, ChevronRight, LockKeyhole, MessageCircle,
+  ArrowRight, LockKeyhole, MessageCircle,
   Plus, Send, ShieldCheck, Sparkles,
 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { api } from "@/lib/api";
+import InvestorClubWorld from "@/components/investor/InvestorClubWorld";
 
 type ProjectOption = {
   _id: string;
@@ -47,116 +48,6 @@ const TOPICS = [
   { label: "I want to understand the project structure", value: "Understand the project structure" },
   { label: "I would like a private meeting", value: "Arrange a private meeting" },
 ] as const;
-
-function OwnerScene() {
-  return (
-    <div className="relative h-[310px] overflow-hidden border-b border-white/10 sm:h-[390px] lg:h-[440px]">
-      <svg viewBox="0 0 1440 520" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Illustrated Truvi owner welcoming an investor into a real-estate consultation lounge" className="absolute inset-0 h-full w-full">
-        <defs>
-          <linearGradient id="truviSceneSky" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#0b2544" />
-            <stop offset=".6" stopColor="#284d78" />
-            <stop offset="1" stopColor="#e0a16e" />
-          </linearGradient>
-          <linearGradient id="truviSceneGlass" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#8db8d8" stopOpacity=".14" />
-            <stop offset="1" stopColor="#08192d" stopOpacity=".92" />
-          </linearGradient>
-          <linearGradient id="truviSceneDesk" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0" stopColor="#344e6b" />
-            <stop offset="1" stopColor="#101f34" />
-          </linearGradient>
-          <linearGradient id="truviSceneSuit" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#253f61" />
-            <stop offset="1" stopColor="#071326" />
-          </linearGradient>
-          <filter id="truviSceneGlow"><feGaussianBlur stdDeviation="18" /></filter>
-          <pattern id="truviWindowGrid" width="54" height="45" patternUnits="userSpaceOnUse">
-            <path d="M0 0H54M0 0V45" stroke="#9fc5e4" strokeOpacity=".18" strokeWidth="2" />
-            <rect x="8" y="8" width="30" height="22" fill="#f6c88f" opacity=".17" />
-          </pattern>
-        </defs>
-        <rect width="1440" height="520" fill="#071426" />
-        <rect width="1440" height="380" fill="url(#truviSceneSky)" />
-        <circle cx="410" cy="250" r="125" fill="#f8b77c" opacity=".18" filter="url(#truviSceneGlow)" />
-        <rect x="55" y="28" width="1310" height="350" rx="12" fill="url(#truviSceneGlass)" stroke="#9bc0e0" strokeOpacity=".3" strokeWidth="4" />
-        <rect x="55" y="28" width="1310" height="350" fill="url(#truviWindowGrid)" opacity=".75" />
-        <g fill="#0b1b31" opacity=".94">
-          <path d="M55 320V205h75v-65h78v180Z" />
-          <path d="M175 320V164h50v-84h92v240Z" />
-          <path d="M305 320V210h64V115h76v205Z" />
-          <path d="M420 320V165h54V95h93v225Z" />
-          <path d="M555 320V212h50V125h90v195Z" />
-          <path d="M680 320V182h68V65h95v255Z" />
-          <path d="M832 320V220h50v-92h74v192Z" />
-          <path d="M940 320V165h65V88h93v232Z" />
-          <path d="M1090 320V212h56v-118h102v226Z" />
-          <path d="M1240 320V180h55v-60h70v200Z" />
-        </g>
-        <g fill="#a8c9e6" opacity=".35">
-          {Array.from({ length: 60 }, (_, i) => <rect key={i} x={80 + (i % 12) * 103} y={150 + Math.floor(i / 12) * 34} width="20" height="12" rx="2" />)}
-        </g>
-        <path d="M0 373H1440V520H0Z" fill="#0a1829" />
-        <path d="M0 388C280 360 490 405 720 383S1170 363 1440 394V520H0Z" fill="#142a43" opacity=".8" />
-        <g opacity=".75">
-          <path d="M70 35V375M690 28V375M1364 28V375" stroke="#9db9d4" strokeOpacity=".25" strokeWidth="5" />
-          <path d="M40 374H1400" stroke="#d6e4f0" strokeOpacity=".25" strokeWidth="3" />
-        </g>
-        <g transform="translate(95 210)">
-          <path d="M0 125V55l30-20 12-40 25 16 18-25 22 22 22-8 16 30 20 14v81Z" fill="#102c29" />
-          <path d="M31 125Q44 56 91 24Q128 5 157 125" fill="#1a5549" />
-          <path d="M55 125Q68 56 96 43Q119 31 137 125" fill="#26705d" />
-          <path d="M82 125V90" stroke="#b58d65" strokeWidth="8" />
-          <path d="M12 126H178" stroke="#8b7058" strokeWidth="10" />
-        </g>
-        <g transform="translate(0 0)">
-          <path d="M0 425Q360 400 700 420T1440 410V520H0Z" fill="url(#truviSceneDesk)" />
-          <path d="M0 424Q360 398 700 419T1440 408" fill="none" stroke="#8eb6d8" strokeOpacity=".4" strokeWidth="3" />
-          <path d="M320 465H865l80 35H245Z" fill="#091729" stroke="#91a8be" strokeOpacity=".25" strokeWidth="2" />
-          <path d="M405 457l155-21 150 21-155 17Z" fill="#bac7d0" opacity=".8" />
-          <path d="M430 454l120-16 122 16-120 13Z" fill="#47735c" opacity=".75" />
-          <path d="M450 452l27-8 28 8-29 4Z" fill="#d8e7cf" />
-          <rect x="1020" y="436" width="170" height="7" rx="3" fill="#d4a46f" opacity=".5" />
-          <path d="M1115 435v-40h3v40" stroke="#c1a17a" strokeWidth="4" />
-          <path d="M1103 395q13-22 27 0" fill="#336f62" />
-        </g>
-        <motion.g animate={{ y: [0, -3, 0] }} transition={{ duration: 4.5, repeat: Infinity, ease: "easeInOut" }}>
-          <g transform="translate(950 8)">
-            <ellipse cx="270" cy="486" rx="190" ry="21" fill="#020912" opacity=".55" />
-            <path d="M128 220Q122 161 168 142Q214 125 285 139Q365 148 390 226L409 472H82Z" fill="url(#truviSceneSuit)" stroke="#5e7896" strokeWidth="3" />
-            <path d="M214 172L253 152 302 171 279 246 238 246Z" fill="#eef3f6" />
-            <path d="M213 176L243 205 229 293 195 259Z" fill="#152b46" />
-            <path d="M299 176L267 205 282 293 320 252Z" fill="#152b46" />
-            <path d="M245 201l22 0-6 31-9 17-13-18Z" fill="#3d73ad" />
-            <path d="M246 132v-28h56v32" fill="#b77f61" />
-            <path d="M206 67Q207 15 269 15Q334 16 337 83L325 151Q309 186 270 184Q229 180 212 142Z" fill="#b97856" />
-            <path d="M204 88Q185 32 231 9Q261-7 307 9Q351 24 345 83Q326 63 317 46Q284 69 234 64Q220 64 204 88Z" fill="#172033" />
-            <path d="M207 96Q187 70 195 51Q200 35 212 39" fill="#172033" />
-            <path d="M331 89Q354 67 347 46" stroke="#172033" strokeWidth="13" strokeLinecap="round" />
-            <path d="M237 101q9-6 19 0M289 101q10-6 20 0" stroke="#172033" strokeWidth="5" strokeLinecap="round" />
-            <path d="M239 116q8 8 16 0M293 116q8 8 16 0" stroke="#172033" strokeWidth="4" strokeLinecap="round" />
-            <path d="M263 116q-8 20 5 22" fill="none" stroke="#8b4f3f" strokeWidth="3" strokeLinecap="round" />
-            <path d="M247 150Q272 166 298 148" fill="none" stroke="#753d36" strokeWidth="5" strokeLinecap="round" />
-            <path d="M203 188Q164 202 147 254L120 352Q118 371 136 375Q155 378 165 360L225 271" fill="#b97856" />
-            <path d="M330 190Q372 203 386 257L413 334Q421 354 405 363Q389 371 379 351L337 278" fill="#b97856" />
-            <path d="M121 362Q110 377 127 385L151 387Q165 383 164 368" fill="#b97856" />
-            <path d="M385 350Q393 373 416 371Q435 364 423 346" fill="#b97856" />
-            <path d="M182 231Q155 244 135 302" fill="none" stroke="#6483a6" strokeWidth="3" opacity=".8" />
-            <path d="M348 233Q371 250 390 308" fill="none" stroke="#6483a6" strokeWidth="3" opacity=".8" />
-          </g>
-        </motion.g>
-      </svg>
-      <div className="absolute inset-0 bg-gradient-to-r from-[#061323]/35 via-transparent to-[#061323]/10" />
-      <div className="absolute left-5 top-5 flex items-center gap-2 rounded-full border border-white/15 bg-[#08182b]/70 px-3 py-2 text-[9px] font-semibold uppercase tracking-[.2em] text-white/70 backdrop-blur-lg sm:left-8 sm:top-7">
-        <span className="size-1.5 rounded-full bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,.75)]" />
-        The Truvi consultation lounge
-      </div>
-      <div className="absolute bottom-5 left-5 max-w-xs text-xs leading-5 text-white/65 sm:bottom-8 sm:left-8">
-        A private space to explore projects, ask questions and speak with Truvi.
-      </div>
-    </div>
-  );
-}
 
 function formatTime(value: string) {
   const date = new Date(value);
@@ -295,7 +186,7 @@ export default function InvestorDialogueExperience({ projects, projectsLoaded }:
   };
 
   const ownerLine = mode === "INTRO"
-    ? "Welcome to Truvi Ventures. Tell me what you are exploring, and we'll take it one step at a time."
+    ? "Welcome to the Truvi Investor Club. Explore the space and meet the people who can help you take the conversation forward."
     : "Good. Let's make this conversation useful. Choose a project if you have one in mind, then tell me a little about what you'd like to discuss.";
 
   return (
@@ -305,7 +196,7 @@ export default function InvestorDialogueExperience({ projects, projectsLoaded }:
           <div className="flex items-center gap-3">
             <span className="grid size-10 place-items-center rounded-full border border-[#60a5fa]/35 bg-[#2563eb]/15 text-[#93c5fd]"><MessageCircle size={19} /></span>
             <div>
-              <p className="text-sm font-semibold text-white">TRUVI · Owner's Room</p>
+              <p className="text-sm font-semibold text-white">TRUVI · Investor Club</p>
               <p className="text-[9px] font-semibold uppercase tracking-[.19em] text-white/40">Private investor conversation</p>
             </div>
           </div>
@@ -314,7 +205,7 @@ export default function InvestorDialogueExperience({ projects, projectsLoaded }:
           </div>
         </div>
 
-        <OwnerScene />
+        {mode !== "CHAT" && <InvestorClubWorld onStartConversation={(nextTopic) => { setTopic(nextTopic); setMode("DETAILS"); }} />}
 
         <div className="relative z-10 -mt-2 px-3 pb-4 sm:px-6 sm:pb-7">
           <div className="overflow-hidden rounded-2xl border border-white/15 bg-[#0b1b30]/95 shadow-2xl backdrop-blur-xl sm:rounded-3xl">
@@ -389,13 +280,9 @@ export default function InvestorDialogueExperience({ projects, projectsLoaded }:
 
                 {mode === "INTRO" ? (
                   <div className="mt-6 pl-0 sm:pl-11">
-                    <p className="mb-3 text-[9px] font-semibold uppercase tracking-[.18em] text-white/40">Choose your conversation</p>
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {TOPICS.map((item, index) => (
-                        <motion.button key={item.value} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * .035 }} onClick={() => { setTopic(item.value); setMode("DETAILS"); }} className="group flex min-h-14 items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[.035] px-4 py-3 text-left text-xs font-medium text-white/80 transition hover:border-[#60a5fa]/45 hover:bg-[#2563eb]/10 hover:text-white">
-                          <span>{item.label}</span><ChevronRight size={15} className="shrink-0 text-[#60a5fa] transition group-hover:translate-x-1" />
-                        </motion.button>
-                      ))}
+                    <div className="rounded-2xl border border-[#d7ad69]/20 bg-[#d7ad69]/[.06] px-4 py-4">
+                      <p className="text-[9px] font-bold uppercase tracking-[.18em] text-[#e5c58c]">Explore the club</p>
+                      <p className="mt-2 text-sm leading-6 text-white/75">Move through the Investor Club, approach a person or venue, and press <b className="text-white">E</b> to interact. You can also tap any character or venue marker. Each conversation is routed to the right Truvi team.</p>
                     </div>
                   </div>
                 ) : (
