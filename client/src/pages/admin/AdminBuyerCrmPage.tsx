@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import {
@@ -1790,14 +1791,22 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
       )}
 
       {/* Meta Form Mappings Modal Dialog */}
-      {showMappings && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl border border-white/10 bg-background p-6 shadow-2xl">
+      {showMappings && createPortal(
+        <div
+          role="presentation"
+          className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-sm sm:p-4"
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="meta-form-mappings-title"
+            className="my-auto w-full max-w-5xl max-h-[min(90dvh,900px)] overflow-y-auto overscroll-contain rounded-2xl border border-white/10 bg-background p-4 shadow-2xl sm:p-6"
+          >
             <div className="flex items-start justify-between border-b border-white/10 pb-4">
               <div>
                 <h2 className="text-lg font-semibold flex items-center gap-2">
                   <Settings size={18} className="text-sky-400" />
-                  Meta Ad Form to Site / Project Mappings
+                  <span id="meta-form-mappings-title">Meta Ad Form to Site / Project Mappings</span>
                 </h2>
                 <p className="mt-1 text-xs text-muted-foreground">
                   Map Facebook & Instagram Instant Form IDs and Campaign names directly to projects for automatic lead attribution.
@@ -1966,7 +1975,8 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Meta Leads CSV Import Modal Dialog */}
