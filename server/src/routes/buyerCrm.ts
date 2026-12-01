@@ -75,10 +75,10 @@ async function getBuyerCrmAccess(req: AuthedRequest): Promise<BuyerCrmAccess | n
     if (!emp || emp.status === "INACTIVE") return null;
     const perms = emp.permissions || [];
     // Active employees can read assigned leads, update status, and log activities by default
-    const canReadAssigned = perms.includes("buyer_crm.read.assigned") || perms.includes("lead.read.assigned") || perms.includes("lead.read.own") || perms.length === 0 || true;
+    const canReadAssigned = perms.includes("buyer_crm.read.assigned") || perms.includes("lead.read.assigned") || perms.includes("lead.read.own") || perms.length === 0;
     const canReadSite = perms.includes("buyer_crm.read.site");
-    const canUpdateStatus = perms.includes("buyer_crm.status.update") || perms.includes("lead.update") || perms.length === 0 || true;
-    const canCreateActivity = perms.includes("buyer_crm.activity.create") || perms.includes("lead.activity.create") || perms.length === 0 || true;
+    const canUpdateStatus = perms.includes("buyer_crm.status.update") || perms.includes("lead.update") || perms.length === 0;
+    const canCreateActivity = perms.includes("buyer_crm.activity.create") || perms.includes("lead.activity.create") || perms.length === 0;
 
     return {
       isAdmin: false,
