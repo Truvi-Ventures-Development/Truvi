@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { Banknote, BarChart3, CalendarCheck, CalendarClock, CalendarDays, Check, Clock3, History, LayoutDashboard, ListChecks, Mail, Phone, RefreshCw, ShieldCheck, UserRound, Users, X, Filter } from "lucide-react";
 import { useSocketEvent } from "@/lib/socket";
 import SectionInfoTooltip from "@/components/admin/SectionInfoTooltip";
+import LeadFormDetailsModal from "@/components/LeadFormDetailsModal";
 
 type Tab = "overview" | "employees" | "tasks" | "leads" | "visits" | "attendance" | "leave" | "salary" | "reports" | "activity";
 type Employee = {
@@ -305,6 +306,7 @@ export default function AdminEmployeeManagementPage() {
   const [reassignEmployeeIds, setReassignEmployeeIds] = useState<string[]>([]);
   const [reassignLeadItem, setReassignLeadItem] = useState<Lead | null>(null);
   const [reassignLeadUserIds, setReassignLeadUserIds] = useState<string[]>([]);
+  const [detailLead, setDetailLead] = useState<Lead | null>(null);
   const [salaryForm, setSalaryForm] = useState({ employeeId: "", monthKey: new Date().toISOString().slice(0, 7), grossSalary: "", allowances: "0", deductions: "0", notes: "" });
   const [correction, setCorrection] = useState({ id: "", status: "PRESENT", correctionReason: "" });
 
@@ -1209,9 +1211,22 @@ export default function AdminEmployeeManagementPage() {
                 const isHot = l.leadTemperature === "HOT";
                 const isWarm = l.leadTemperature === "WARM";
                 return (
-                  <tr key={l._id} className="border-t border-white/10 align-middle">
+                  <tr
+                    key={l._id}
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest("a, button, input, select, label")) return;
+                      setDetailLead(l);
+                    }}
+                    className="border-t border-white/10 align-middle cursor-pointer hover:bg-white/[0.02] transition"
+                  >
                     <td className="p-3">
-                      <div className="font-semibold text-foreground">{l.clientName}</div>
+                      <button
+                        type="button"
+                        onClick={() => setDetailLead(l)}
+                        className="font-semibold text-foreground hover:text-sky-400 hover:underline text-left"
+                      >
+                        {l.clientName}
+                      </button>
                       <div className="mt-0.5 text-xs text-muted-foreground">
                         TRV-L-{String(l.leadNo || "").padStart(6, "0")} · {l.source || "Direct"}
                       </div>
@@ -1290,12 +1305,21 @@ export default function AdminEmployeeManagementPage() {
                       </div>
                     </td>
                     <td className="p-3 text-right">
-                      <Link
-                        to="/admin/leads"
-                        className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1 text-xs hover:border-primary/40 hover:text-primary transition"
-                      >
-                        Open CRM
-                      </Link>
+                      <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setDetailLead(l)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/20 transition"
+                        >
+                          View Form
+                        </button>
+                        <Link
+                          to="/admin/leads"
+                          className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1 text-xs hover:border-primary/40 hover:text-primary transition"
+                        >
+                          Open CRM
+                        </Link>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -1913,6 +1937,22 @@ export default function AdminEmployeeManagementPage() {
         document.body
       )}
 
+      <LeadFormDetailsModal
+        lead={detailLead}
+        assigneeNames={
+          detailLead
+            ? employees
+                .filter((e) => {
+                  const ids = detailLead.assignedToIds?.length
+                    ? detailLead.assignedToIds
+                    : (detailLead.assignedToId ? [detailLead.assignedToId] : []);
+                  return e.accountUserId && ids.includes(e.accountUserId);
+                })
+                .map((e) => e.name)
+            : []
+        }
+        onClose={() => setDetailLead(null)}
+      />
     </div>
   );
 }

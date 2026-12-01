@@ -34,6 +34,7 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import SectionInfoTooltip from "@/components/admin/SectionInfoTooltip";
+import LeadFormDetailsModal from "@/components/LeadFormDetailsModal";
 
 type Source = "META_AD" | "GOOGLE_AD" | "TELECALLER" | "WHATSAPP" | "WEBSITE" | "CUSTOMER_REFERRAL" | "OTHER";
 type Status =
@@ -66,6 +67,7 @@ type Lead = {
   requirement: string | null;
   contactConsent: boolean;
   consentBasis: string | null;
+  formAnswers?: Record<string, string> | null;
   nextFollowUpAt: string | null;
   assignedTo: { _id: string; name: string } | null;
   assignedToIds?: string[];
@@ -278,6 +280,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
   const [form, setForm] = useState(blankForm);
   const [saving, setSaving] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [detailLead, setDetailLead] = useState<Lead | null>(null);
   const [activities, setActivities] = useState<ActivityRow[]>([]);
   const [activityText, setActivityText] = useState("");
   const [activityType, setActivityType] = useState<"CALL" | "WHATSAPP" | "NOTE">("CALL");
@@ -1271,6 +1274,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                     selected={selectedIds.includes(row._id)}
                     onToggleSelect={() => toggleSelectOne(row._id)}
                     onAssign={() => openAssignModal(row)}
+                    onViewDetails={() => setDetailLead(row)}
                     expanded={expandedId === row._id}
                     onStatus={(val) => void updateLead(row._id, { status: val })}
                     onHistory={() => void toggleHistory(row._id)}
@@ -1319,7 +1323,13 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                   <tbody className="divide-y divide-white/5">
                     {rows.map((row) => (
                       <Fragment key={row._id}>
-                        <tr className={`align-top hover:bg-muted/40 transition ${selectedIds.includes(row._id) ? "bg-sky-500/[0.07]" : ""}`}>
+                        <tr
+                          onClick={(e) => {
+                            if ((e.target as HTMLElement).closest("a, button, input, select, label")) return;
+                            setDetailLead(row);
+                          }}
+                          className={`align-top cursor-pointer hover:bg-muted/40 transition ${selectedIds.includes(row._id) ? "bg-sky-500/[0.07]" : ""}`}
+                        >
                           {/* Selection Checkbox */}
                           <td className="w-10 p-3 text-center">
                             <input
@@ -1334,7 +1344,13 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                           {/* Buyer & Contact */}
                           <td className="p-3">
                             <div className="flex items-center gap-2">
-                              <p className="font-semibold text-foreground">{row.fullName}</p>
+                              <button
+                                type="button"
+                                onClick={() => setDetailLead(row)}
+                                className="font-semibold text-foreground hover:text-sky-400 hover:underline text-left transition"
+                              >
+                                {row.fullName}
+                              </button>
                               {row.isDuplicate && (
                                 <span className="rounded-full border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 text-[10px] font-semibold text-purple-300">
                                   Repeat x{row.duplicateCount || 2}
@@ -1494,12 +1510,21 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
 
                           {/* Activity / Follow-up */}
                           <td className="p-3">
-                            <button
-                              onClick={() => void toggleHistory(row._id)}
-                              className="rounded-lg border border-white/15 px-3 py-1.5 text-xs hover:bg-white/5"
-                            >
-                              {expandedId === row._id ? "Close" : "History"}
-                            </button>
+                            <div className="flex flex-col gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setDetailLead(row)}
+                                className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/20 transition"
+                              >
+                                Details
+                              </button>
+                              <button
+                                onClick={() => void toggleHistory(row._id)}
+                                className="rounded-lg border border-white/15 px-3 py-1.5 text-xs hover:bg-white/5"
+                              >
+                                {expandedId === row._id ? "Close" : "History"}
+                              </button>
+                            </div>
                           </td>
                         </tr>
 
@@ -2300,6 +2325,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
           </div>
         </div>
       )}
+      <LeadFormDetailsModal lead={detailLead} onClose={() => setDetailLead(null)} />
     </main>
   );
 }
@@ -2368,6 +2394,7 @@ function LeadCard({
   selected,
   onToggleSelect,
   onAssign,
+  onViewDetails,
   expanded,
   onStatus,
   onHistory,
@@ -2378,6 +2405,7 @@ function LeadCard({
   selected?: boolean;
   onToggleSelect?: () => void;
   onAssign?: () => void;
+  onViewDetails?: () => void;
   expanded: boolean;
   onStatus: (status: Status) => void;
   onHistory: () => void;
@@ -2385,7 +2413,13 @@ function LeadCard({
 }) {
   const assignees = leadAssignees(row);
   return (
-    <article className={`${panelClass} p-4 space-y-3 transition ${selected ? "border-sky-500/50 bg-sky-500/[0.04]" : ""}`}>
+    <article
+      onClick={(e) => {
+        if ((e.target as HTMLElement).closest("a, button, input, select, label")) return;
+        onViewDetails?.();
+      }}
+      className={`${panelClass} cursor-pointer p-4 space-y-3 transition ${selected ? "border-sky-500/50 bg-sky-500/[0.04]" : ""}`}
+    >
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-start gap-3">
           {onToggleSelect && (
@@ -2399,7 +2433,13 @@ function LeadCard({
           )}
           <div>
             <div className="flex items-center gap-2">
-              <p className="font-semibold">{row.fullName}</p>
+              <button
+                type="button"
+                onClick={onViewDetails}
+                className="font-semibold text-foreground hover:text-sky-400 hover:underline text-left"
+              >
+                {row.fullName}
+              </button>
               {row.isDuplicate && (
                 <span className="rounded-full border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 text-[10px] font-semibold text-purple-300">
                   Repeat x{row.duplicateCount || 2}
@@ -2492,6 +2532,15 @@ function LeadCard({
           ))}
         </select>
         <div className="flex items-center gap-1.5">
+          {onViewDetails && (
+            <button
+              type="button"
+              onClick={onViewDetails}
+              className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-300"
+            >
+              Details
+            </button>
+          )}
           <a
             href={`https://wa.me/91${row.phone}?text=${encodeURIComponent(
               generateWhatsAppGreeting(row.fullName, row.project?.name)

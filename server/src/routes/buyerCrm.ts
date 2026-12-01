@@ -411,6 +411,7 @@ router.get("/admin/leads", requireRole("ADMIN", "EMPLOYEE"), async (req: AuthedR
     requirement: buyerCrmLeads.requirement,
     contactConsent: buyerCrmLeads.contactConsent,
     consentBasis: buyerCrmLeads.consentBasis,
+    formAnswers: buyerCrmLeads.formAnswers,
     nextFollowUpAt: buyerCrmLeads.nextFollowUpAt,
     assignedToId: buyerCrmLeads.assignedToId,
     providerLeadId: buyerCrmLeads.providerLeadId,
@@ -616,6 +617,21 @@ router.post("/admin/leads", requireRole("ADMIN", "EMPLOYEE"), async (req: Authed
     requirement: d.requirement || null,
     contactConsent: true,
     consentBasis: d.consentBasis,
+    formAnswers: Object.fromEntries(
+      Object.entries({
+        "Full Name": d.fullName,
+        "Phone": phone,
+        "Email": d.email ? d.email.trim().toLowerCase() : "",
+        "Source": d.source,
+        "Property Type": d.propertyType || "",
+        "Preferred Location": d.preferredLocation || "",
+        "Budget Range": d.budgetRange || "",
+        "Purchase Purpose": d.purchasePurpose || "",
+        "Purchase Timeline": d.purchaseTimeline || "",
+        "Requirement": d.requirement || "",
+        "Consent Basis": d.consentBasis,
+      }).filter(([, v]) => Boolean(v)),
+    ),
     nextFollowUpAt: d.nextFollowUpAt ? new Date(d.nextFollowUpAt) : null,
     assignedToId,
     createdById: req.user!.userId,
@@ -1085,6 +1101,30 @@ function fieldsToMap(value: unknown): Map<string, string> {
   return map;
 }
 
+function fieldsToRawRecord(value: unknown): Record<string, string> | null {
+  if (!Array.isArray(value)) return null;
+  const record: Record<string, string> = {};
+  for (const item of value as MetaField[]) {
+    const rawName = safeText(item.name, 150);
+    if (!rawName) continue;
+    const rawVals = Array.isArray(item.values)
+      ? item.values.map((v) => safeText(v, 1200)).filter(Boolean).join(", ")
+      : safeText(item.values, 1200);
+    if (rawVals) record[rawName] = rawVals;
+  }
+  return Object.keys(record).length ? record : null;
+}
+
+function csvRowToRawRecord(row: Record<string, unknown>): Record<string, string> | null {
+  const record: Record<string, string> = {};
+  for (const [key, val] of Object.entries(row)) {
+    const cleanKey = key.trim().slice(0, 150);
+    const cleanVal = val != null ? String(val).trim().slice(0, 1200) : "";
+    if (cleanKey && cleanVal) record[cleanKey] = cleanVal;
+  }
+  return Object.keys(record).length ? record : null;
+}
+
 function firstField(fields: Map<string, string>, ...names: string[]): string {
   for (const name of names) {
     const result = fields.get(normalizeFieldKey(name));
@@ -1257,6 +1297,7 @@ router.post("/admin/meta-mappings/:id/sync", requireRole("ADMIN"), async (req: A
         totalFetched += 1;
         const providerLeadId = safeText(item.id, 160);
         const fields = fieldsToMap(item.field_data);
+        const rawAnswers = fieldsToRawRecord(item.field_data);
         const extracted = extractMetaFieldValues(fields);
 
         // Name, Phone, and Email are mandatory
@@ -1281,6 +1322,7 @@ router.post("/admin/meta-mappings/:id/sync", requireRole("ADMIN"), async (req: A
           propertyType: buyerCrmLeads.propertyType,
           purchaseTimeline: buyerCrmLeads.purchaseTimeline,
           requirement: buyerCrmLeads.requirement,
+          formAnswers: buyerCrmLeads.formAnswers,
         })
           .from(buyerCrmLeads)
           .where(or(
@@ -1303,6 +1345,7 @@ router.post("/admin/meta-mappings/:id/sync", requireRole("ADMIN"), async (req: A
           if (!existing.propertyType && extracted.propertyType) updates.propertyType = extracted.propertyType;
           if (!existing.purchaseTimeline && extracted.siteVisitPreference) updates.purchaseTimeline = extracted.siteVisitPreference;
           if (!existing.requirement && extracted.requirement) updates.requirement = extracted.requirement;
+          if (rawAnswers) updates.formAnswers = { ...(existing.formAnswers ?? {}), ...rawAnswers };
 
           await db.update(buyerCrmLeads).set(updates).where(eq(buyerCrmLeads._id, existing._id));
           continue;
@@ -1326,6 +1369,7 @@ router.post("/admin/meta-mappings/:id/sync", requireRole("ADMIN"), async (req: A
           requirement: extracted.requirement,
           contactConsent: consentGranted,
           consentBasis: consentGranted ? `Meta form consent: ${consentField}` : "Synced from Meta Lead Form history",
+          formAnswers: rawAnswers,
           providerLeadId: providerLeadId || null,
           providerFormId: mapping.formId,
           providerAdId: safeText(item.ad_id, 160) || mapping.adId || null,
@@ -1389,6 +1433,7 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       }
     }
 
+    const rawAnswers = csvRowToRawRecord(row);
     const extracted = extractMetaFieldValues(fields);
 
     // Name, Phone, and Email are mandatory
@@ -1428,6 +1473,7 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       propertyType: buyerCrmLeads.propertyType,
       purchaseTimeline: buyerCrmLeads.purchaseTimeline,
       requirement: buyerCrmLeads.requirement,
+      formAnswers: buyerCrmLeads.formAnswers,
     })
       .from(buyerCrmLeads)
       .where(eq(buyerCrmLeads.phone, extracted.phone))
@@ -1447,6 +1493,7 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       if (!existing.propertyType && extracted.propertyType) updates.propertyType = extracted.propertyType;
       if (!existing.purchaseTimeline && extracted.siteVisitPreference) updates.purchaseTimeline = extracted.siteVisitPreference;
       if (!existing.requirement && extracted.requirement) updates.requirement = extracted.requirement;
+      if (rawAnswers) updates.formAnswers = { ...(existing.formAnswers ?? {}), ...rawAnswers };
 
       await db.update(buyerCrmLeads).set(updates).where(eq(buyerCrmLeads._id, existing._id));
       continue;
@@ -1466,6 +1513,7 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       requirement: extracted.requirement,
       contactConsent: true,
       consentBasis: "Imported from Meta Lead Ads CSV export",
+      formAnswers: rawAnswers,
       providerLeadId: providerLeadId || null,
       providerFormId: formId || null,
       providerAdName: adKey ? String(row[adKey] || "").slice(0, 250) : null,
@@ -1557,6 +1605,7 @@ export async function metaLeadWebhookHandler(req: Request, res: Response) {
         if (!providerLeadId) throw new Error("Meta lead details did not include a lead ID.");
 
         const fields = fieldsToMap(data.field_data);
+        const rawAnswers = fieldsToRawRecord(data.field_data);
         const extracted = extractMetaFieldValues(fields);
         if (!extracted.isValidLead) throw new Error("Meta lead details did not include valid name, email, and Indian mobile number.");
 
@@ -1649,6 +1698,7 @@ export async function metaLeadWebhookHandler(req: Request, res: Response) {
           }
           if (providerCampaignName && !existingLead.providerCampaignName) updates.providerCampaignName = providerCampaignName;
           if (providerAdName && !existingLead.providerAdName) updates.providerAdName = providerAdName;
+          if (rawAnswers) updates.formAnswers = { ...(existingLead.formAnswers ?? {}), ...rawAnswers };
 
           await db.update(buyerCrmLeads).set(updates).where(eq(buyerCrmLeads._id, existingLead._id));
 
@@ -1702,6 +1752,7 @@ export async function metaLeadWebhookHandler(req: Request, res: Response) {
           requirement: extracted.requirement,
           contactConsent: consentGranted,
           consentBasis: consentGranted ? `Meta form consent field: ${consentField}` : null,
+          formAnswers: rawAnswers,
           providerLeadId,
           providerPageId,
           providerFormId,

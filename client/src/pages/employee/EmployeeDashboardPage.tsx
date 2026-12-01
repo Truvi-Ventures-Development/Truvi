@@ -9,6 +9,7 @@ import { NotificationBell } from "@/components/NotificationBell";
 import UserMenu from "@/components/UserMenu";
 import { ThemeToggle } from "@/components/theme/ThemeProvider";
 import { DashboardSkeleton } from "@/components/ui/PageSkeleton";
+import LeadFormDetailsModal, { type LeadDetailsSubject } from "@/components/LeadFormDetailsModal";
 import { useAuthStore } from "@/store/authStore";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 
@@ -142,6 +143,7 @@ export default function EmployeeDashboardPage() {
   const [crmSearch, setCrmSearch] = useState("");
   const [crmQuickFilter, setCrmQuickFilter] = useState<string>("ALL");
   const [crmExpandedId, setCrmExpandedId] = useState<string | null>(null);
+  const [detailLead, setDetailLead] = useState<LeadDetailsSubject | null>(null);
   const [crmActivities, setCrmActivities] = useState<any[]>([]);
   const [crmNote, setCrmNote] = useState("");
   const [crmActType, setCrmActType] = useState<"CALL" | "WHATSAPP" | "NOTE">("CALL");
@@ -1285,7 +1287,7 @@ export default function EmployeeDashboardPage() {
             <label className="flex items-start gap-3 rounded-xl border border-white/10 p-3 text-sm sm:col-span-2 xl:col-span-3"><input className="mt-1" required type="checkbox" checked={leadForm.contactConsent} onChange={(e)=>setLeadForm((s)=>({...s,contactConsent:e.target.checked}))}/><span>I confirm the buyer has consented to share their contact information with Truvi for property enquiry and follow-up.</span></label>
             <button disabled={busy} className="w-fit rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">{busy?"Submitting…":"Submit to central CRM"}</button>
           </form></Panel>}
-          <Panel title="Lead history"><div className="space-y-3">{leads.map((l)=><article id={"employee-lead-"+l._id} key={l._id} className="rounded-xl border border-white/10 p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><h3 className="font-semibold">{l.clientName}</h3><p className="mt-1 text-xs text-muted-foreground">{l.clientPhone} · {projectName(l.projectId)} · {l.source}</p><p className="mt-1 text-xs text-muted-foreground">TRV-L-{String(l.leadNo||"").padStart(6,"0")} · Created {fmtDate(l.createdAt)}</p></div><div className="flex flex-wrap gap-2"><Badge value={l.stage}/><Badge value={l.leadTemperature||"UNRATED"}/></div></div><div className="mt-3 flex flex-wrap items-center gap-2"><label className="text-xs text-muted-foreground">Update stage</label><select aria-label={`Stage for ${l.clientName}`} value={l.stage} onChange={(e)=>void updateLeadStage(l,e.target.value)} className="rounded-lg border border-white/10 bg-background px-2 py-1.5 text-xs">{["GENERATED","CONTACTED","INTERESTED","SITE_VISIT","NEGOTIATION","LOST"].map((v)=><option key={v}>{v}</option>)}</select><button onClick={()=>{setCallForm((s)=>({...s,leadId:l._id}));setTab("telecalling");}} className="rounded-lg border border-white/10 px-3 py-1.5 text-xs">Log a call</button><button onClick={()=>{setVisitForm((s)=>({...s,leadId:l._id}));setTab("visits");}} className="rounded-lg border border-white/10 px-3 py-1.5 text-xs">Propose visit</button></div><p className="mt-2 text-xs text-muted-foreground">Next follow-up: {fmtDateTime(l.nextFollowUpAt)}</p></article>)}{leads.length===0&&<p className="py-8 text-center text-sm text-muted-foreground">No submitted or assigned leads yet.</p>}</div></Panel>
+          <Panel title="Lead history"><div className="space-y-3">{leads.map((l)=><article id={"employee-lead-"+l._id} key={l._id} onClick={(e)=>{if((e.target as HTMLElement).closest("a, button, input, select, label"))return;setDetailLead({...(l as any),projectName:projectName(l.projectId)});}} className="cursor-pointer rounded-xl border border-white/10 p-4 hover:border-white/20 transition"><div className="flex flex-wrap items-start justify-between gap-3"><div><button type="button" onClick={()=>setDetailLead({...(l as any),projectName:projectName(l.projectId)})} className="font-semibold text-left hover:text-sky-400 hover:underline">{l.clientName}</button><p className="mt-1 text-xs text-muted-foreground">{l.clientPhone} · {projectName(l.projectId)} · {l.source}</p><p className="mt-1 text-xs text-muted-foreground">TRV-L-{String(l.leadNo||"").padStart(6,"0")} · Created {fmtDate(l.createdAt)}</p></div><div className="flex flex-wrap gap-2"><Badge value={l.stage}/><Badge value={l.leadTemperature||"UNRATED"}/></div></div><div className="mt-3 flex flex-wrap items-center gap-2"><label className="text-xs text-muted-foreground">Update stage</label><select aria-label={`Stage for ${l.clientName}`} value={l.stage} onChange={(e)=>void updateLeadStage(l,e.target.value)} className="rounded-lg border border-white/10 bg-background px-2 py-1.5 text-xs">{["GENERATED","CONTACTED","INTERESTED","SITE_VISIT","NEGOTIATION","LOST"].map((v)=><option key={v}>{v}</option>)}</select><button type="button" onClick={()=>setDetailLead({...(l as any),projectName:projectName(l.projectId)})} className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/20">Form Details</button><button onClick={()=>{setCallForm((s)=>({...s,leadId:l._id}));setTab("telecalling");}} className="rounded-lg border border-white/10 px-3 py-1.5 text-xs">Log a call</button><button onClick={()=>{setVisitForm((s)=>({...s,leadId:l._id}));setTab("visits");}} className="rounded-lg border border-white/10 px-3 py-1.5 text-xs">Propose visit</button></div><p className="mt-2 text-xs text-muted-foreground">Next follow-up: {fmtDateTime(l.nextFollowUpAt)}</p></article>)}{leads.length===0&&<p className="py-8 text-center text-sm text-muted-foreground">No submitted or assigned leads yet.</p>}</div></Panel>
         </div>}
 
         {tab==="buyer_leads" && <div className="space-y-4">
@@ -1527,18 +1529,35 @@ export default function EmployeeDashboardPage() {
                 return (
                   <article
                     key={lead._id}
-                    className="rounded-2xl border border-white/10 bg-card/90 backdrop-blur-sm p-4 sm:p-5 shadow-sm space-y-3.5 transition hover:border-white/20"
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest("a, button, input, select, textarea, label")) return;
+                      setDetailLead(lead);
+                    }}
+                    className="cursor-pointer rounded-2xl border border-white/10 bg-card/90 backdrop-blur-sm p-4 sm:p-5 shadow-sm space-y-3.5 transition hover:border-white/20"
                   >
                     {/* Header Row: Name, Duplicate Tag, Project Pill, Source */}
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-base font-bold text-foreground truncate">{lead.fullName}</h3>
+                          <button
+                            type="button"
+                            onClick={() => setDetailLead(lead)}
+                            className="text-base font-bold text-foreground truncate hover:text-sky-400 hover:underline text-left"
+                          >
+                            {lead.fullName}
+                          </button>
                           {lead.isDuplicate && (
                             <span className="rounded-full border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 text-[10px] font-semibold text-purple-300">
                               Repeat x{lead.duplicateCount || 2}
                             </span>
                           )}
+                          <button
+                            type="button"
+                            onClick={() => setDetailLead(lead)}
+                            className="rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-300 hover:bg-sky-500/20 transition"
+                          >
+                            View Form Details
+                          </button>
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                           <a href={telUrl} className="inline-flex items-center gap-1 font-semibold text-emerald-400 hover:text-emerald-300">
@@ -2346,6 +2365,7 @@ export default function EmployeeDashboardPage() {
           </div>
         </div>
       </div>
+      <LeadFormDetailsModal lead={detailLead} onClose={() => setDetailLead(null)} />
     </main>
   );
 }

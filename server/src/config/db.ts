@@ -2012,6 +2012,7 @@ async function ensureSchema(db: Db): Promise<void> {
     `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "provider_adset_name" text`,
     `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "is_duplicate" boolean NOT NULL DEFAULT false`,
     `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "duplicate_count" integer NOT NULL DEFAULT 1`,
+    `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "form_answers" jsonb`,
     `CREATE INDEX IF NOT EXISTS "buyer_crm_leads_campaign_idx" ON "buyer_crm_leads" ("provider_campaign_name")`,
     `CREATE INDEX IF NOT EXISTS "buyer_crm_leads_form_idx" ON "buyer_crm_leads" ("provider_form_id")`,
     `CREATE TABLE IF NOT EXISTS "meta_ad_form_mappings" (

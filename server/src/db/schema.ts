@@ -912,6 +912,7 @@ export const buyerCrmLeads = pgTable(
     requirement: text("requirement"),
     contactConsent: boolean("contact_consent").notNull().default(false),
     consentBasis: text("consent_basis"),
+    formAnswers: jsonb("form_answers").$type<Record<string, string>>(),
     nextFollowUpAt: timestamp("next_follow_up_at", { withTimezone: true, mode: "date" }),
     assignedToId: uuid("assigned_to_id").references(() => users._id, { onDelete: "set null" }),
     providerLeadId: text("provider_lead_id").unique(),
