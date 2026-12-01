@@ -200,9 +200,12 @@ export default function EmployeeDashboardPage() {
   const loadCrmLeads = useCallback(async () => {
     setCrmLoading(true);
     try {
-      const [leadsRes, sumRes] = await Promise.all([
+      // Fetch every page while preserving the API's employee access scope.
+      // The backend intentionally caps page size at 100; do not bypass it.
+      const [firstPage, sumRes] = await Promise.all([
         api.get("/buyer-crm/admin/leads", {
           params: {
+            page: 1,
             projectId: crmSite || undefined,
             status: crmStage || undefined,
             q: crmSearch.trim() || undefined,
@@ -211,10 +214,33 @@ export default function EmployeeDashboardPage() {
         }),
         api.get("/buyer-crm/admin/summary"),
       ]);
-      setCrmLeads(leadsRes.data.leads ?? []);
-      setCrmSummary(sumRes.data);
+
+      const allLeads = [...(firstPage.data.leads ?? [])];
+      const total = Number(firstPage.data.total ?? allLeads.length);
+      const pageCount = Math.ceil(total / 100);
+
+      if (!Number.isFinite(total) || total < 0) {
+        throw new Error("Buyer CRM returned an invalid lead total.");
+      }
+
+      for (let page = 2; page <= pageCount; page += 1) {
+        const pageRes = await api.get("/buyer-crm/admin/leads", {
+          params: {
+            page,
+            projectId: crmSite || undefined,
+            status: crmStage || undefined,
+            q: crmSearch.trim() || undefined,
+            limit: 100,
+          },
+        });
+        allLeads.push(...(pageRes.data.leads ?? []));
+      }
+
+      // Retain the API total separately for accurate UI counts and diagnostics.
+      setCrmLeads(allLeads);
+      setCrmSummary({ ...sumRes.data, fetchedLeadCount: allLeads.length, totalMatchingLeads: total });
     } catch (err: any) {
-      toast.error(err?.response?.data?.error || "Could not load buyer CRM leads.");
+      toast.error(err?.response?.data?.error || err?.message || "Could not load buyer CRM leads.");
     } finally {
       setCrmLoading(false);
     }
