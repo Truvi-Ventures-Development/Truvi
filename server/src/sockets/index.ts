@@ -87,6 +87,7 @@ export function emitLeadUpdate(
     _id?: string;
     projectId?: string | { _id?: string } | null;
     assignedToId?: string | null;
+    assignedToIds?: string[] | null;
     submittedById?: string | null;
     contactConsent?: boolean;
     clientName?: string;
@@ -99,11 +100,11 @@ export function emitLeadUpdate(
   },
   developerId?: string | null,
 ) {
-  // Admins and the CP(s) assigned/submitting the lead retain their existing
-  // access. Developer delivery is separated so it can follow the same
+  // Admins and the CP(s) / employee(s) assigned/submitting the lead retain their
+  // existing access. Developer delivery is separated so it can follow the same
   // project-level + buyer-consent gate as the HTTP endpoints.
   const rooms = new Set<string>(["role:ADMIN"]);
-  for (const id of [lead.assignedToId, lead.submittedById]) {
+  for (const id of [lead.assignedToId, lead.submittedById, ...(lead.assignedToIds ?? [])]) {
     if (id && id !== developerId) rooms.add(`user:${id}`);
   }
   getIO().to([...rooms]).emit("lead:update", lead);

@@ -29,4 +29,10 @@ describe("employee permission checks", () => {
     expect(canAccessEmployeeLead(["lead.read.own"], ownLead, "employee-a", "lead.update.own", "lead.update.assigned")).toBe(false);
     expect(canAccessEmployeeLead(["lead.update.own"], ownLead, "employee-a", "lead.update.own", "lead.update.assigned")).toBe(true);
   });
+
+  it("permits any co-assigned employee listed in assignedToIds", () => {
+    const sharedLead = { submittedById: "employee-b", assignedToId: "employee-c", assignedToIds: ["employee-c", "employee-d"] };
+    expect(canAccessEmployeeLead(["lead.read.assigned"], sharedLead, "employee-d", "lead.read.own", "lead.read.assigned")).toBe(true);
+    expect(canAccessEmployeeLead(["lead.read.assigned"], sharedLead, "employee-a", "lead.read.own", "lead.read.assigned")).toBe(false);
+  });
 });

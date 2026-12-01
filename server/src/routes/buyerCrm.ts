@@ -8,6 +8,7 @@ import { z } from "zod";
 import { getDatabaseStatus, getDb } from "../config/db";
 import {
   buyerCrmActivities,
+  buyerCrmLeadAssignments,
   buyerCrmLeads,
   employees,
   leads,
@@ -105,6 +106,7 @@ const createLeadSchema = z.object({
   requirement: z.string().trim().max(1200).optional().or(z.literal("")),
   nextFollowUpAt: z.string().datetime().optional().or(z.literal("")),
   assignedToId: z.string().refine(isValidId).optional().or(z.literal("")),
+  assignedToIds: z.array(z.string().refine(isValidId, "Invalid staff ID")).max(50).optional(),
   contactConsent: z.literal(true, { error: "Confirm the buyer agreed to be contacted." }),
   consentBasis: z.string().trim().min(4).max(300),
 }).refine((data) => Boolean(data.projectId || data.requirement || data.propertyType || data.preferredLocation || data.budgetRange), {
@@ -117,6 +119,7 @@ const updateLeadSchema = z.object({
   projectId: z.string().refine(isValidId).nullable().optional(),
   nextFollowUpAt: z.string().datetime().nullable().optional(),
   assignedToId: z.string().refine(isValidId).nullable().optional(),
+  assignedToIds: z.array(z.string().refine(isValidId, "Invalid staff ID")).max(50).optional(),
   requirement: z.string().trim().max(1200).nullable().optional(),
   contactConsent: z.boolean().optional(),
   consentBasis: z.string().trim().max(300).nullable().optional(),
@@ -128,6 +131,8 @@ const updateLeadSchema = z.object({
 const bulkAssignSchema = z.object({
   leadIds: z.array(z.string().refine(isValidId, "Invalid lead ID")).min(1, "Select at least one lead."),
   assignedToId: z.string().refine(isValidId, "Invalid staff ID").nullable().optional(),
+  assignedToIds: z.array(z.string().refine(isValidId, "Invalid staff ID")).max(50).optional(),
+  mode: z.enum(["replace", "add"]).optional().default("replace"),
 });
 
 const bulkStatusSchema = z.object({
@@ -156,6 +161,74 @@ const updateMappingSchema = z.object({
   isActive: z.boolean().optional(),
 });
 
+function isUserAssignedToBuyerCrmLeadSql(userId: string): SQL {
+  return or(
+    eq(buyerCrmLeads.assignedToId, userId),
+    sql`EXISTS (SELECT 1 FROM "buyer_crm_lead_assignments" a WHERE a."lead_id" = ${buyerCrmLeads._id} AND a."user_id" = ${userId})`,
+  )!;
+}
+
+async function validateActiveStaffIds(
+  db: ReturnType<typeof getDb>,
+  rawIds: string[],
+): Promise<{ ids: string[]; staff: Array<{ _id: string; name: string }> } | { error: string }> {
+  const uniqueIds = Array.from(new Set(rawIds.map((id) => id.trim()).filter(Boolean)));
+  if (!uniqueIds.length) return { ids: [], staff: [] };
+  const staffRows = await db
+    .select({ _id: users._id, name: users.name })
+    .from(users)
+    .where(and(inArray(users._id, uniqueIds), inArray(users.role, ["ADMIN", "EMPLOYEE"]), eq(users.disabled, false)));
+  if (staffRows.length !== uniqueIds.length) {
+    return { error: "Choose active admins or employees only." };
+  }
+  const byId = new Map(staffRows.map((s) => [s._id, s]));
+  const ordered = uniqueIds.map((id) => byId.get(id)!);
+  return { ids: uniqueIds, staff: ordered };
+}
+
+async function getBuyerCrmLeadAssigneeIds(db: ReturnType<typeof getDb>, leadId: string, legacyAssignedToId: string | null): Promise<string[]> {
+  const rows = await db
+    .select({ userId: buyerCrmLeadAssignments.userId })
+    .from(buyerCrmLeadAssignments)
+    .where(eq(buyerCrmLeadAssignments.leadId, leadId));
+  const ids = new Set<string>(rows.map((r) => r.userId));
+  if (legacyAssignedToId) ids.add(legacyAssignedToId);
+  return Array.from(ids);
+}
+
+async function syncBuyerCrmLeadAssignments(
+  db: ReturnType<typeof getDb>,
+  leadId: string,
+  userIds: string[],
+  actorUserId: string,
+): Promise<void> {
+  const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
+  await db.delete(buyerCrmLeadAssignments).where(eq(buyerCrmLeadAssignments.leadId, leadId));
+  if (uniqueIds.length) {
+    await db
+      .insert(buyerCrmLeadAssignments)
+      .values(uniqueIds.map((userId) => ({ leadId, userId, assignedByUserId: actorUserId })))
+      .onConflictDoNothing();
+  }
+}
+
+async function canEmployeeAccessBuyerCrmLead(
+  db: ReturnType<typeof getDb>,
+  access: BuyerCrmAccess,
+  lead: { _id: string; assignedToId: string | null; createdById: string | null; projectId: string | null },
+): Promise<boolean> {
+  if (access.isAdmin) return true;
+  if (lead.createdById === access.userId) return true;
+  if (Boolean(lead.projectId) && access.canReadSite) return true;
+  if (lead.assignedToId === access.userId) return true;
+  const [assignment] = await db
+    .select({ _id: buyerCrmLeadAssignments._id })
+    .from(buyerCrmLeadAssignments)
+    .where(and(eq(buyerCrmLeadAssignments.leadId, lead._id), eq(buyerCrmLeadAssignments.userId, access.userId)))
+    .limit(1);
+  return Boolean(assignment);
+}
+
 function listFilters(query: Record<string, unknown>, access: BuyerCrmAccess): { conditions: SQL[]; page: number; limit: number } {
   const page = Math.max(1, Math.min(10000, Number(query.page) || 1));
   const limit = Math.max(1, Math.min(100, Number(query.limit) || 50));
@@ -164,7 +237,7 @@ function listFilters(query: Record<string, unknown>, access: BuyerCrmAccess): { 
   // Employee scoping
   if (!access.isAdmin) {
     const ownOrAssigned = or(
-      eq(buyerCrmLeads.assignedToId, access.userId),
+      isUserAssignedToBuyerCrmLeadSql(access.userId),
       eq(buyerCrmLeads.createdById, access.userId)
     )!;
     if (access.canReadAssigned && !access.canReadSite) {
@@ -204,7 +277,7 @@ function listFilters(query: Record<string, unknown>, access: BuyerCrmAccess): { 
     conditions.push(eq(buyerCrmLeads.isDuplicate, false));
   }
   if (access.isAdmin && typeof query.assignedTo === "string" && isValidId(query.assignedTo)) {
-    conditions.push(eq(buyerCrmLeads.assignedToId, query.assignedTo));
+    conditions.push(isUserAssignedToBuyerCrmLeadSql(query.assignedTo));
   }
 
   if (typeof query.q === "string" && query.q.trim()) {
@@ -231,12 +304,16 @@ router.get("/admin/summary", requireRole("ADMIN", "EMPLOYEE"), async (req: Authe
   const db = getDb();
   const scopeCondition: SQL[] = [];
   if (!access.isAdmin) {
+    const ownOrAssigned = or(
+      isUserAssignedToBuyerCrmLeadSql(access.userId),
+      eq(buyerCrmLeads.createdById, access.userId),
+    )!;
     if (access.canReadAssigned && !access.canReadSite) {
-      scopeCondition.push(eq(buyerCrmLeads.assignedToId, access.userId));
+      scopeCondition.push(ownOrAssigned);
     } else if (access.canReadSite && !access.canReadAssigned) {
       scopeCondition.push(sql`${buyerCrmLeads.projectId} IS NOT NULL`);
     } else {
-      scopeCondition.push(or(eq(buyerCrmLeads.assignedToId, access.userId), sql`${buyerCrmLeads.projectId} IS NOT NULL`)!);
+      scopeCondition.push(or(ownOrAssigned, sql`${buyerCrmLeads.projectId} IS NOT NULL`)!);
     }
   }
   const scopeWhere = scopeCondition.length ? and(...scopeCondition) : undefined;
@@ -356,12 +433,41 @@ router.get("/admin/leads", requireRole("ADMIN", "EMPLOYEE"), async (req: AuthedR
     .leftJoin(assignee, eq(buyerCrmLeads.assignedToId, assignee._id))
     .where(where).orderBy(desc(buyerCrmLeads.updatedAt)).limit(limit).offset((page - 1) * limit);
 
+  const leadIds = rows.map((r) => r._id);
+  const assignmentRows = leadIds.length
+    ? await db
+        .select({
+          leadId: buyerCrmLeadAssignments.leadId,
+          _id: users._id,
+          name: users.name,
+        })
+        .from(buyerCrmLeadAssignments)
+        .innerJoin(users, eq(buyerCrmLeadAssignments.userId, users._id))
+        .where(inArray(buyerCrmLeadAssignments.leadId, leadIds))
+        .orderBy(asc(buyerCrmLeadAssignments.createdAt))
+    : [];
+
+  const assigneesByLead = new Map<string, Array<{ _id: string; name: string }>>();
+  for (const a of assignmentRows) {
+    const list = assigneesByLead.get(a.leadId) ?? [];
+    if (!list.some((x) => x._id === a._id)) list.push({ _id: a._id, name: a.name });
+    assigneesByLead.set(a.leadId, list);
+  }
+
   res.json({
-    leads: rows.map((row) => ({
-      ...row,
-      project: row.project?._id ? row.project : null,
-      assignedTo: row.assignedTo?._id ? row.assignedTo : null,
-    })),
+    leads: rows.map((row) => {
+      const mergedAssignees = [...(assigneesByLead.get(row._id) ?? [])];
+      if (row.assignedTo?._id && !mergedAssignees.some((x) => x._id === row.assignedTo!._id)) {
+        mergedAssignees.unshift({ _id: row.assignedTo._id, name: row.assignedTo.name });
+      }
+      return {
+        ...row,
+        project: row.project?._id ? row.project : null,
+        assignedTo: row.assignedTo?._id ? row.assignedTo : (mergedAssignees[0] ?? null),
+        assignedToIds: mergedAssignees.map((x) => x._id),
+        assignedUsers: mergedAssignees,
+      };
+    }),
     total: countRow?.total ?? 0,
     page,
     limit,
@@ -474,14 +580,21 @@ router.post("/admin/leads", requireRole("ADMIN", "EMPLOYEE"), async (req: Authed
     if (!project) return res.status(400).json({ error: "Choose an approved project." });
   }
 
-  let assignedToId = d.assignedToId || null;
+  let resolvedAssigneeIds: string[] = [];
+  let resolvedStaff: Array<{ _id: string; name: string }> = [];
   if (!access.isAdmin) {
-    assignedToId = req.user!.userId;
-  } else if (assignedToId) {
-    const [staff] = await db.select({ _id: users._id }).from(users)
-      .where(and(eq(users._id, assignedToId), inArray(users.role, ["ADMIN", "EMPLOYEE"]), eq(users.disabled, false))).limit(1);
-    if (!staff) return res.status(400).json({ error: "Choose an active admin or employee." });
+    resolvedAssigneeIds = [req.user!.userId];
+  } else {
+    const rawIds = d.assignedToIds !== undefined
+      ? d.assignedToIds
+      : (d.assignedToId ? [d.assignedToId] : []);
+    const validated = await validateActiveStaffIds(db, rawIds);
+    if ("error" in validated) return res.status(400).json({ error: validated.error });
+    resolvedAssigneeIds = validated.ids;
+    resolvedStaff = validated.staff;
   }
+  const assignedToId = resolvedAssigneeIds[0] ?? null;
+
   const conditions = [eq(users.role, "BUYER"), or(
     sql`right(regexp_replace(coalesce(${users.phone}, ''), '\\D', '', 'g'), 10) = ${phone}`,
     ...(d.email ? [eq(users.email, d.email.trim().toLowerCase())] : []),
@@ -507,10 +620,30 @@ router.post("/admin/leads", requireRole("ADMIN", "EMPLOYEE"), async (req: Authed
     assignedToId,
     createdById: req.user!.userId,
   }).returning();
+  if (resolvedAssigneeIds.length) {
+    await syncBuyerCrmLeadAssignments(db, lead._id, resolvedAssigneeIds, req.user!.userId);
+    const notifyTargets = resolvedAssigneeIds.filter((id) => id !== req.user!.userId);
+    if (notifyTargets.length) {
+      await createNotifications(notifyTargets, {
+        type: "general",
+        title: "New Lead Assigned to You",
+        message: `Buyer lead "${lead.fullName}" has been assigned to you.`,
+        data: { leadIds: [lead._id], source: "crm_create_assign" },
+        priority: "normal",
+        actorUserId: req.user!.userId,
+      }).catch(() => null);
+    }
+  }
   await db.insert(buyerCrmActivities).values({ leadId: lead._id, actorUserId: req.user!.userId, type: "CREATED", content: `Added manually from ${d.source.replace(/_/g, " ").toLowerCase()}.` });
-  await logAudit({ userId: req.user!.userId, action: "BUYER_CRM_LEAD_CREATED", resourceType: "buyer_crm_lead", resourceId: lead._id, metadata: { source: d.source, projectId } });
+  await logAudit({ userId: req.user!.userId, action: "BUYER_CRM_LEAD_CREATED", resourceType: "buyer_crm_lead", resourceId: lead._id, metadata: { source: d.source, projectId, assignedToIds: resolvedAssigneeIds } });
   emitBuyerCrmProjectLeadCountUpdate(projectId);
-  res.status(201).json({ lead });
+  res.status(201).json({
+    lead: {
+      ...lead,
+      assignedToIds: resolvedAssigneeIds,
+      assignedUsers: resolvedStaff,
+    },
+  });
 });
 
 router.patch("/admin/leads/bulk-assign", requireRole("ADMIN"), async (req: AuthedRequest, res: Response) => {
@@ -518,19 +651,16 @@ router.patch("/admin/leads/bulk-assign", requireRole("ADMIN"), async (req: Authe
   if (!parsed.success) {
     return res.status(400).json({ error: parsed.error.issues[0]?.message ?? "Invalid bulk assignment request." });
   }
-  const { leadIds, assignedToId } = parsed.data;
+  const { leadIds, assignedToId, assignedToIds, mode } = parsed.data;
   const db = getDb();
 
-  let staffName = "Unassigned";
-  if (assignedToId) {
-    const [staff] = await db
-      .select({ _id: users._id, name: users.name })
-      .from(users)
-      .where(and(eq(users._id, assignedToId), inArray(users.role, ["ADMIN", "EMPLOYEE"]), eq(users.disabled, false)))
-      .limit(1);
-    if (!staff) return res.status(400).json({ error: "Choose an active admin or employee." });
-    staffName = staff.name;
-  }
+  const rawStaffIds = assignedToIds !== undefined
+    ? assignedToIds
+    : (assignedToId ? [assignedToId] : []);
+  const validated = await validateActiveStaffIds(db, rawStaffIds);
+  if ("error" in validated) return res.status(400).json({ error: validated.error });
+  const targetIds = validated.ids;
+  const targetStaffNames = validated.staff.map((s) => s.name);
 
   const existingLeads = await db
     .select({ _id: buyerCrmLeads._id, fullName: buyerCrmLeads.fullName, assignedToId: buyerCrmLeads.assignedToId })
@@ -542,24 +672,44 @@ router.patch("/admin/leads/bulk-assign", requireRole("ADMIN"), async (req: Authe
   }
 
   const now = new Date();
-  await db
-    .update(buyerCrmLeads)
-    .set({ assignedToId: assignedToId ?? null, updatedAt: now })
-    .where(inArray(buyerCrmLeads._id, existingLeads.map((l) => l._id)));
+  const newlyNotifiedByStaff = new Map<string, number>();
 
+  for (const lead of existingLeads) {
+    const existingIds = await getBuyerCrmLeadAssigneeIds(db, lead._id, lead.assignedToId);
+    const nextIds = mode === "add"
+      ? Array.from(new Set([...existingIds, ...targetIds]))
+      : targetIds;
+    const primaryId = nextIds[0] ?? null;
+
+    await db
+      .update(buyerCrmLeads)
+      .set({ assignedToId: primaryId, updatedAt: now })
+      .where(eq(buyerCrmLeads._id, lead._id));
+    await syncBuyerCrmLeadAssignments(db, lead._id, nextIds, req.user!.userId);
+
+    for (const id of nextIds) {
+      if (!existingIds.includes(id) && id !== req.user!.userId) {
+        newlyNotifiedByStaff.set(id, (newlyNotifiedByStaff.get(id) ?? 0) + 1);
+      }
+    }
+  }
+
+  const label = targetStaffNames.length ? targetStaffNames.join(", ") : "";
   const activities = existingLeads.map((l) => ({
     leadId: l._id,
     actorUserId: req.user!.userId,
     type: "ASSIGNMENT",
-    content: assignedToId ? `Assigned to ${staffName} via bulk assignment.` : "Unassigned via bulk action.",
+    content: targetIds.length
+      ? (mode === "add" ? `Added ${label} to lead assignees via bulk assignment.` : `Assigned to ${label} via bulk assignment.`)
+      : "Unassigned all staff via bulk action.",
   }));
   await db.insert(buyerCrmActivities).values(activities);
 
-  if (assignedToId && assignedToId !== req.user!.userId) {
-    await createNotifications([assignedToId], {
+  for (const [staffId, assignedCount] of newlyNotifiedByStaff.entries()) {
+    await createNotifications([staffId], {
       type: "general",
       title: "Leads Assigned to You",
-      message: `${existingLeads.length} buyer ${existingLeads.length === 1 ? "lead has" : "leads have"} been assigned to you by admin.`,
+      message: `${assignedCount} buyer ${assignedCount === 1 ? "lead has" : "leads have"} been assigned to you by admin.`,
       data: { leadIds: existingLeads.map((l) => l._id), source: "crm_bulk_assign" },
       priority: "normal",
       actorUserId: req.user!.userId,
@@ -570,10 +720,10 @@ router.patch("/admin/leads/bulk-assign", requireRole("ADMIN"), async (req: Authe
     userId: req.user!.userId,
     action: "BUYER_CRM_LEADS_BULK_ASSIGNED",
     resourceType: "buyer_crm_lead",
-    metadata: { count: existingLeads.length, assignedToId: assignedToId ?? null, leadIds: existingLeads.map((l) => l._id) },
+    metadata: { count: existingLeads.length, mode, assignedToIds: targetIds, leadIds: existingLeads.map((l) => l._id) },
   });
 
-  res.json({ success: true, count: existingLeads.length, assignedToId: assignedToId ?? null });
+  res.json({ success: true, count: existingLeads.length, assignedToIds: targetIds, assignedToId: targetIds[0] ?? null });
 });
 
 router.patch("/admin/leads/bulk-status", requireRole("ADMIN", "EMPLOYEE"), async (req: AuthedRequest, res: Response) => {
@@ -591,12 +741,16 @@ router.patch("/admin/leads/bulk-status", requireRole("ADMIN", "EMPLOYEE"), async
 
   const conditions: SQL[] = [inArray(buyerCrmLeads._id, leadIds)];
   if (!access.isAdmin) {
+    const ownOrAssigned = or(
+      isUserAssignedToBuyerCrmLeadSql(access.userId),
+      eq(buyerCrmLeads.createdById, access.userId),
+    )!;
     if (access.canReadAssigned && !access.canReadSite) {
-      conditions.push(eq(buyerCrmLeads.assignedToId, access.userId));
+      conditions.push(ownOrAssigned);
     } else if (access.canReadSite && !access.canReadAssigned) {
       conditions.push(sql`${buyerCrmLeads.projectId} IS NOT NULL`);
     } else if (access.canReadSite && access.canReadAssigned) {
-      conditions.push(or(eq(buyerCrmLeads.assignedToId, access.userId), sql`${buyerCrmLeads.projectId} IS NOT NULL`)!);
+      conditions.push(or(ownOrAssigned, sql`${buyerCrmLeads.projectId} IS NOT NULL`)!);
     }
   }
 
@@ -645,18 +799,18 @@ router.patch("/admin/leads/:id", requireRole("ADMIN", "EMPLOYEE"), async (req: A
   if (!current) return res.status(404).json({ error: "Buyer lead not found." });
 
   const d = parsed.data;
+  const previousAssigneeIds = await getBuyerCrmLeadAssigneeIds(db, current._id, current.assignedToId);
 
   // Employee checks & restrictions
   if (!access.isAdmin) {
     if (!access.canUpdateStatus) {
       return res.status(403).json({ error: "You do not have permission to update buyer leads." });
     }
-    const isAssigned = current.assignedToId === access.userId || current.createdById === access.userId;
-    const isSiteLead = Boolean(current.projectId) && access.canReadSite;
-    if (!isAssigned && !isSiteLead) {
+    const allowed = await canEmployeeAccessBuyerCrmLead(db, access, current);
+    if (!allowed) {
       return res.status(403).json({ error: "You cannot modify this lead." });
     }
-    if (d.assignedToId !== undefined && d.assignedToId !== current.assignedToId) {
+    if ((d.assignedToId !== undefined && d.assignedToId !== current.assignedToId) || d.assignedToIds !== undefined) {
       return res.status(403).json({ error: "Only administrators can assign or reassign leads." });
     }
     if (d.projectId !== undefined && d.projectId !== current.projectId) {
@@ -671,26 +825,59 @@ router.patch("/admin/leads/:id", requireRole("ADMIN", "EMPLOYEE"), async (req: A
     const [project] = await db.select({ _id: projects._id }).from(projects).where(and(eq(projects._id, d.projectId), eq(projects.approvalStatus, "APPROVED"))).limit(1);
     if (!project) return res.status(400).json({ error: "Choose an approved project." });
   }
-  if (d.assignedToId) {
-    const [staff] = await db.select({ _id: users._id }).from(users).where(and(eq(users._id, d.assignedToId), inArray(users.role, ["ADMIN", "EMPLOYEE"]), eq(users.disabled, false))).limit(1);
-    if (!staff) return res.status(400).json({ error: "Choose an active admin or employee." });
+
+  let nextAssigneeIds: string[] | null = null;
+  let nextStaffList: Array<{ _id: string; name: string }> = [];
+  if (access.isAdmin && (d.assignedToIds !== undefined || d.assignedToId !== undefined)) {
+    const rawIds = d.assignedToIds !== undefined
+      ? d.assignedToIds
+      : (d.assignedToId ? [d.assignedToId] : []);
+    const validated = await validateActiveStaffIds(db, rawIds);
+    if ("error" in validated) return res.status(400).json({ error: validated.error });
+    nextAssigneeIds = validated.ids;
+    nextStaffList = validated.staff;
   }
 
   const update: Partial<typeof buyerCrmLeads.$inferInsert> = { updatedAt: new Date() };
   if (d.status !== undefined) update.status = d.status;
   if (d.projectId !== undefined && access.isAdmin) update.projectId = d.projectId;
   if (d.nextFollowUpAt !== undefined) update.nextFollowUpAt = d.nextFollowUpAt ? new Date(d.nextFollowUpAt) : null;
-  if (d.assignedToId !== undefined && access.isAdmin) update.assignedToId = d.assignedToId;
+  if (nextAssigneeIds !== null && access.isAdmin) update.assignedToId = nextAssigneeIds[0] ?? null;
   if (d.requirement !== undefined) update.requirement = d.requirement;
   if (d.contactConsent !== undefined) update.contactConsent = d.contactConsent;
   if (d.consentBasis !== undefined) update.consentBasis = d.consentBasis;
 
   const [lead] = await db.update(buyerCrmLeads).set(update).where(eq(buyerCrmLeads._id, current._id)).returning();
+
   const activities: Array<{ type: string; content: string }> = [];
   if (d.status && d.status !== current.status) activities.push({ type: "STATUS", content: `Status changed from ${current.status} to ${d.status}.` });
   if (d.projectId !== undefined && d.projectId !== current.projectId) activities.push({ type: "PROJECT", content: d.projectId ? "Linked to a project." : "Project link removed; this is now a broader requirement." });
   if (d.nextFollowUpAt !== undefined && (d.nextFollowUpAt ? new Date(d.nextFollowUpAt).getTime() : null) !== (current.nextFollowUpAt?.getTime() ?? null)) activities.push({ type: "FOLLOW_UP", content: d.nextFollowUpAt ? `Follow-up set for ${new Date(d.nextFollowUpAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata" })}.` : "Follow-up reminder cleared." });
-  if (d.assignedToId !== undefined && d.assignedToId !== current.assignedToId) activities.push({ type: "ASSIGNMENT", content: d.assignedToId ? "Buyer lead assigned to a team member." : "Buyer lead unassigned." });
+
+  if (nextAssigneeIds !== null) {
+    const prevKey = [...previousAssigneeIds].sort().join(",");
+    const nextKey = [...nextAssigneeIds].sort().join(",");
+    if (prevKey !== nextKey) {
+      await syncBuyerCrmLeadAssignments(db, current._id, nextAssigneeIds, req.user!.userId);
+      const staffNames = nextStaffList.map((s) => s.name).join(", ");
+      activities.push({
+        type: "ASSIGNMENT",
+        content: nextAssigneeIds.length ? `Buyer lead assigned to ${staffNames}.` : "Buyer lead unassigned from all team members.",
+      });
+      const newlyAdded = nextAssigneeIds.filter((id) => !previousAssigneeIds.includes(id) && id !== req.user!.userId);
+      if (newlyAdded.length) {
+        await createNotifications(newlyAdded, {
+          type: "general",
+          title: "Lead Assigned to You",
+          message: `Buyer lead "${lead.fullName}" has been assigned to you by admin.`,
+          data: { leadIds: [lead._id], source: "crm_single_assign" },
+          priority: "normal",
+          actorUserId: req.user!.userId,
+        }).catch(() => null);
+      }
+    }
+  }
+
   if (d.contactConsent === false && current.contactConsent) activities.push({ type: "CONSENT", content: "Contact permission was withdrawn." });
   if (d.contactConsent === true && !current.contactConsent) activities.push({ type: "CONSENT", content: `Contact permission recorded: ${d.consentBasis}` });
   if (activities.length) await db.insert(buyerCrmActivities).values(activities.map((activity) => ({ ...activity, leadId: current._id, actorUserId: req.user!.userId })));
@@ -698,7 +885,14 @@ router.patch("/admin/leads/:id", requireRole("ADMIN", "EMPLOYEE"), async (req: A
   if (d.projectId !== undefined && d.projectId !== current.projectId) {
     emitBuyerCrmProjectLeadCountUpdate([current.projectId, lead.projectId]);
   }
-  res.json({ lead });
+  const finalAssigneeIds = nextAssigneeIds ?? previousAssigneeIds;
+  res.json({
+    lead: {
+      ...lead,
+      assignedToIds: finalAssigneeIds,
+      ...(nextAssigneeIds !== null ? { assignedUsers: nextStaffList } : {}),
+    },
+  });
 });
 
 router.post("/admin/leads/:id/activities", requireRole("ADMIN", "EMPLOYEE"), async (req: AuthedRequest, res: Response) => {
@@ -716,12 +910,8 @@ router.post("/admin/leads/:id/activities", requireRole("ADMIN", "EMPLOYEE"), asy
   const [lead] = await db.select().from(buyerCrmLeads).where(eq(buyerCrmLeads._id, req.params.id)).limit(1);
   if (!lead) return res.status(404).json({ error: "Buyer lead not found." });
 
-  if (!access.isAdmin) {
-    const isAssigned = lead.assignedToId === access.userId || lead.createdById === access.userId;
-    const isSiteLead = Boolean(lead.projectId) && access.canReadSite;
-    if (!isAssigned && !isSiteLead) {
-      return res.status(403).json({ error: "You cannot add notes to this lead." });
-    }
+  if (!(await canEmployeeAccessBuyerCrmLead(db, access, lead))) {
+    return res.status(403).json({ error: "You cannot add notes to this lead." });
   }
 
   const [activity] = await db.insert(buyerCrmActivities).values({ leadId: lead._id, actorUserId: req.user!.userId, type: parsed.data.type, content: parsed.data.content }).returning();
@@ -739,12 +929,8 @@ router.get("/admin/leads/:id/activities", requireRole("ADMIN", "EMPLOYEE"), asyn
     .from(buyerCrmLeads).where(eq(buyerCrmLeads._id, req.params.id)).limit(1);
   if (!lead) return res.status(404).json({ error: "Buyer lead not found." });
 
-  if (!access.isAdmin) {
-    const isAssigned = lead.assignedToId === access.userId || lead.createdById === access.userId;
-    const isSiteLead = Boolean(lead.projectId) && access.canReadSite;
-    if (!isAssigned && !isSiteLead) {
-      return res.status(403).json({ error: "You cannot view activities for this lead." });
-    }
+  if (!(await canEmployeeAccessBuyerCrmLead(db, access, lead))) {
+    return res.status(403).json({ error: "You cannot view activities for this lead." });
   }
 
   const rows = await db.select({ _id: buyerCrmActivities._id, type: buyerCrmActivities.type, content: buyerCrmActivities.content, createdAt: buyerCrmActivities.createdAt, actor: users.name })

@@ -5,13 +5,13 @@ import { randomBytes, createHash } from "crypto";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
 import {
-  and, desc, eq, gte, inArray, isNull, like, lt, or, sql,
+  and, asc, desc, eq, gte, inArray, isNull, like, lt, or, sql,
 } from "drizzle-orm";
 import { getDb } from "../config/db";
 import {
   users, employees, employeeInvites, userConsentEvents, employeeTasks, employeeTaskHistory,
   employeeTaskComments, employeeTaskAssignments, employeeTaskAttachments, employeeLeaveRequests,
-  employeeAttendance, employeeSalaryRecords, projects, projectAssets, units, leads, leadActivities, leadFollowUps,
+  employeeAttendance, employeeSalaryRecords, projects, projectAssets, units, leads, leadAssignments, leadActivities, leadFollowUps,
   siteVisits, notifications,
 } from "../db/schema";
 import { authenticate, requireRole, type AuthedRequest } from "../middleware/auth";
@@ -55,11 +55,68 @@ const dateInIndia = (d = new Date()) => {
   return `${val("year")}-${val("month")}-${val("day")}`;
 };
 const thisMonth = (d = new Date()) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+function isEmployeeAssignedLeadSql(userId: string) {
+  return or(
+    eq(leads.assignedToId, userId),
+    sql`EXISTS (SELECT 1 FROM "lead_assignments" la WHERE la."lead_id" = ${leads._id} AND la."user_id" = ${userId})`,
+  )!;
+}
 function employeeLeadScope(permissions: string[] | null | undefined, userId: string) {
   const scopes = [];
   if (hasPermission(permissions, "lead.read.own") || !permissions || permissions.length === 0) scopes.push(eq(leads.submittedById, userId));
-  if (hasPermission(permissions, "lead.read.assigned") || !permissions || permissions.length === 0) scopes.push(eq(leads.assignedToId, userId));
+  if (hasPermission(permissions, "lead.read.assigned") || !permissions || permissions.length === 0) scopes.push(isEmployeeAssignedLeadSql(userId));
   return scopes;
+}
+async function getLeadAssigneeIds(db: ReturnType<typeof getDb>, leadId: string, legacyAssignedToId: string | null): Promise<string[]> {
+  const rows = await db.select({ userId: leadAssignments.userId }).from(leadAssignments).where(eq(leadAssignments.leadId, leadId));
+  const ids = new Set<string>(rows.map((r) => String(r.userId)));
+  if (legacyAssignedToId) ids.add(String(legacyAssignedToId));
+  return Array.from(ids);
+}
+async function syncLeadAssignments(db: ReturnType<typeof getDb>, leadId: string, userIds: string[], actorUserId: string): Promise<string[]> {
+  const uniqueIds = Array.from(new Set(userIds.filter(Boolean)));
+  await db.delete(leadAssignments).where(eq(leadAssignments.leadId, leadId));
+  if (uniqueIds.length) {
+    await db.insert(leadAssignments)
+      .values(uniqueIds.map((userId) => ({ leadId, userId, assignedByUserId: actorUserId })))
+      .onConflictDoNothing();
+  }
+  return uniqueIds;
+}
+async function enrichLeadsWithAssignees<T extends { _id: string; assignedToId: string | null }>(db: ReturnType<typeof getDb>, rows: T[]) {
+  if (!rows.length) return [];
+  const leadIds = rows.map((r) => r._id);
+  const legacyUserIds = Array.from(new Set(rows.map((r) => r.assignedToId).filter((v): v is string => Boolean(v))));
+  const [assignmentRows, legacyUsers] = await Promise.all([
+    db.select({ leadId: leadAssignments.leadId, _id: users._id, name: users.name })
+      .from(leadAssignments)
+      .innerJoin(users, eq(leadAssignments.userId, users._id))
+      .where(inArray(leadAssignments.leadId, leadIds))
+      .orderBy(asc(leadAssignments.createdAt)),
+    legacyUserIds.length
+      ? db.select({ _id: users._id, name: users.name }).from(users).where(inArray(users._id, legacyUserIds))
+      : Promise.resolve([]),
+  ]);
+  const legacyMap = new Map(legacyUsers.map((u) => [String(u._id), { _id: String(u._id), name: u.name }]));
+  const byLead = new Map<string, Array<{ _id: string; name: string }>>();
+  for (const a of assignmentRows) {
+    const list = byLead.get(String(a.leadId)) ?? [];
+    const uid = String(a._id);
+    if (!list.some((x) => x._id === uid)) list.push({ _id: uid, name: a.name });
+    byLead.set(String(a.leadId), list);
+  }
+  return rows.map((row) => {
+    const list = [...(byLead.get(String(row._id)) ?? [])];
+    if (row.assignedToId && !list.some((x) => x._id === String(row.assignedToId))) {
+      const legacy = legacyMap.get(String(row.assignedToId));
+      if (legacy) list.unshift(legacy);
+    }
+    return {
+      ...row,
+      assignedToIds: list.map((x) => x._id),
+      assignedEmployees: list,
+    };
+  });
 }
 async function getEmployeeForUser(userId: string) {
   const [emp] = await getDb().select().from(employees).where(eq(employees.accountUserId, userId)).limit(1);
@@ -373,10 +430,11 @@ router.use(authenticate);
 router.get("/overview", requireRole("ADMIN"), async (req: AuthedRequest, res, next) => {
   try {
     const db = getDb();
-    const [empRows, tasks, leadRows, visits, attendance, callRows, inviteRows, accountRows] = await Promise.all([
+    const [empRows, tasks, leadRows, leadAssignmentRows, visits, attendance, callRows, inviteRows, accountRows] = await Promise.all([
       db.select().from(employees),
       db.select({ id: employeeTasks._id, employeeId: employeeTasks.employeeId, taskType: employeeTasks.taskType, status: employeeTasks.status, deadlineAt: employeeTasks.deadlineAt, createdAt: employeeTasks.createdAt }).from(employeeTasks),
       db.select({ id: leads._id, submittedById: leads.submittedById, assignedToId: leads.assignedToId, leadTemperature: leads.leadTemperature, createdAt: leads.createdAt }).from(leads),
+      db.select({ leadId: leadAssignments.leadId, userId: leadAssignments.userId }).from(leadAssignments),
       db.select({ id: siteVisits._id, scheduledAt: siteVisits.scheduledAt, status: siteVisits.status, responsibleUserId: siteVisits.responsibleUserId }).from(siteVisits),
       db.select().from(employeeAttendance).where(eq(employeeAttendance.attendanceDate, dateInIndia())),
       db.select({ id: leadActivities._id, actorUserId: leadActivities.actorUserId, type: leadActivities.type, createdAt: leadActivities.createdAt }).from(leadActivities),
@@ -390,8 +448,9 @@ router.get("/overview", requireRole("ADMIN"), async (req: AuthedRequest, res, ne
     const active = empRows.filter((e) => e.status === "ACTIVE");
     const accountById = new Map(accountRows.map((u) => [String(u.id), u]));
     const activeAccounts = empRows.filter((e) => e.accountUserId && e.status !== "INACTIVE" && accountById.get(String(e.accountUserId)) && !accountById.get(String(e.accountUserId))!.disabled);
+    const assignedLeadIdSet = new Set(leadAssignmentRows.filter((a) => employeeIds.has(String(a.userId))).map((a) => String(a.leadId)));
     const submitted = leadRows.filter((l) => employeeIds.has(String(l.submittedById)));
-    const assigned = leadRows.filter((l) => employeeIds.has(String(l.assignedToId)));
+    const assigned = leadRows.filter((l) => employeeIds.has(String(l.assignedToId)) || assignedLeadIdSet.has(String(l.id)));
     const relatedLeads = new Map([...submitted, ...assigned].map((lead) => [String(lead.id), lead]));
     res.json({
       totalEmployees: empRows.length,
@@ -518,7 +577,7 @@ router.get("/:id/profile", requireRole("ADMIN"), async (req: AuthedRequest, res,
       userId ? db.select({
         id: leads._id, clientName: leads.clientName, clientPhone: leads.clientPhone,
         stage: leads.stage, leadTemperature: leads.leadTemperature, createdAt: leads.createdAt,
-      }).from(leads).where(or(eq(leads.submittedById, userId), eq(leads.assignedToId, userId))!)
+      }).from(leads).where(or(eq(leads.submittedById, userId), isEmployeeAssignedLeadSql(userId))!)
         .orderBy(desc(leads.createdAt)).limit(12) : Promise.resolve([]),
       userId ? db.select({
         id: siteVisits._id, scheduledAt: siteVisits.scheduledAt, status: siteVisits.status,
@@ -1461,14 +1520,14 @@ router.get("/leads", async (req: AuthedRequest, res, next) => {
     const db = getDb();
     if (req.user!.role === "ADMIN") {
       const rows = await db.select().from(leads).orderBy(desc(leads.createdAt)).limit(500);
-      return res.json({ leads: rows });
+      return res.json({ leads: await enrichLeadsWithAssignees(db, rows) });
     }
     if (req.user!.role !== "EMPLOYEE") return res.status(403).json({ error: "Insufficient permissions." });
     const emp = await needEmployee(req, res); if (!emp) return;
     const scopes = employeeLeadScope(emp.permissions, req.user!.userId);
     if (!scopes.length) return res.status(403).json({ error: "Lead access is not enabled." });
     const rows = await db.select().from(leads).where(or(...scopes)).orderBy(desc(leads.createdAt)).limit(300);
-    return res.json({ leads: rows });
+    return res.json({ leads: await enrichLeadsWithAssignees(db, rows) });
   } catch (err) { next(err); }
 });
 
@@ -1488,7 +1547,11 @@ router.post("/leads", requireRole("EMPLOYEE"), async (req: AuthedRequest, res, n
     const recent = await db.select({ id: leads._id, clientPhone: leads.clientPhone, submittedById: leads.submittedById, assignedToId: leads.assignedToId })
       .from(leads).where(and(eq(leads.projectId, d.projectId), gte(leads.createdAt, windowStart))).limit(500);
     const duplicate = recent.find((l) => cleanPhone(l.clientPhone) === phone);
-    const ownsDuplicate = duplicate && (String(duplicate.submittedById) === req.user!.userId || String(duplicate.assignedToId) === req.user!.userId);
+    let ownsDuplicate = Boolean(duplicate && (String(duplicate.submittedById) === req.user!.userId || String(duplicate.assignedToId) === req.user!.userId));
+    if (duplicate && !ownsDuplicate) {
+      const dupIds = await getLeadAssigneeIds(db, String(duplicate.id), duplicate.assignedToId);
+      ownsDuplicate = dupIds.includes(req.user!.userId);
+    }
     if (duplicate && !d.confirmDuplicate) return res.status(409).json({
       warning: "DUPLICATE_DETECTED",
       message: "A lead with this phone number for the same project already exists. Review the potential duplicate before confirming a separate submission.",
@@ -1507,6 +1570,7 @@ router.post("/leads", requireRole("EMPLOYEE"), async (req: AuthedRequest, res, n
       lastContactAt: parseDate(d.lastContactAt), nextFollowUpAt: parseDate(d.nextFollowUpAt),
       followUpNotes: d.followUpNotes || null, additionalRequirements: d.additionalRequirements || null,
     }).returning();
+    await syncLeadAssignments(db, lead._id, [req.user!.userId], req.user!.userId);
     await db.insert(leadActivities).values({ leadId: lead._id, cpId: null, actorUserId: req.user!.userId, type: "SYSTEM", content: "Lead submitted by employee", metadata: { employeeId: String(emp._id), leadSource: d.source } });
     if (d.nextFollowUpAt && parseDate(d.nextFollowUpAt)) {
       await db.insert(leadFollowUps).values({ leadId: lead._id, cpId: req.user!.userId, dueAt: parseDate(d.nextFollowUpAt)!, channel: d.preferredContactMethod === "EMAIL" ? "EMAIL" : d.preferredContactMethod === "WHATSAPP" ? "WHATSAPP" : "CALL", note: d.followUpNotes || null });
@@ -1514,7 +1578,8 @@ router.post("/leads", requireRole("EMPLOYEE"), async (req: AuthedRequest, res, n
     const admins = await db.select({ id: users._id }).from(users).where(and(eq(users.role, "ADMIN"), eq(users.disabled, false)));
     await createNotifications(admins.map((a) => String(a.id)), { type: "employee_lead_submitted", title: "Employee lead submitted", message: `${emp.name} submitted a new buyer lead for ${project.name}.`, actorUserId: req.user!.userId, data: { href: "/admin/leads" }, dedupeKey: `employee-lead:${lead._id}` }).catch(() => []);
     await logAudit({ userId: req.user!.userId, action: "employee.lead.submit", resourceType: "lead", resourceId: String(lead._id), metadata: { employeeId: String(emp._id), projectId: d.projectId, duplicateConfirmed: !!duplicate } });
-    return res.status(201).json({ lead });
+    const [enriched] = await enrichLeadsWithAssignees(db, [lead]);
+    return res.status(201).json({ lead: enriched ?? lead });
   } catch (err) { next(err); }
 });
 
@@ -1527,15 +1592,19 @@ router.patch("/leads/:id", requireRole("EMPLOYEE", "ADMIN"), async (req: AuthedR
       followUpNotes: z.string().max(3000).optional(),
       siteVisitStatus: z.enum(["NOT_DISCUSSED", "INTERESTED", "PROPOSED", "CONFIRMED", "COMPLETED", "RESCHEDULED", "CANCELLED"]).optional(),
       assignedToId: z.string().uuid().optional().nullable(),
+      assignedToIds: z.array(z.string().uuid()).max(50).optional(),
     }).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: "Invalid lead update." });
 
-    const [lead] = await getDb().select().from(leads).where(eq(leads._id, String(req.params.id))).limit(1);
+    const db = getDb();
+    const [lead] = await db.select().from(leads).where(eq(leads._id, String(req.params.id))).limit(1);
     if (!lead) return res.status(404).json({ error: "Lead not found." });
+
+    const existingAssigneeIds = await getLeadAssigneeIds(db, lead._id, lead.assignedToId);
 
     if (req.user!.role !== "ADMIN") {
       const emp = await needEmployee(req, res); if (!emp) return;
-      if (!canAccessEmployeeLead(emp.permissions, lead, req.user!.userId, "lead.update.own", "lead.update.assigned")) {
+      if (!canAccessEmployeeLead(emp.permissions, { ...lead, assignedToIds: existingAssigneeIds }, req.user!.userId, "lead.update.own", "lead.update.assigned")) {
         return res.status(403).json({ error: "Permission denied." });
       }
     }
@@ -1547,12 +1616,45 @@ router.patch("/leads/:id", requireRole("EMPLOYEE", "ADMIN"), async (req: AuthedR
     if (d.nextFollowUpAt !== undefined) patch.nextFollowUpAt = parseDate(d.nextFollowUpAt);
     if (d.followUpNotes !== undefined) patch.followUpNotes = d.followUpNotes;
     if (d.siteVisitStatus) patch.siteVisitStatus = d.siteVisitStatus;
-    if (d.assignedToId !== undefined) patch.assignedToId = d.assignedToId;
 
-    const [updated] = await getDb().update(leads).set(patch).where(eq(leads._id, lead._id)).returning();
-    await getDb().insert(leadActivities).values({ leadId: lead._id, cpId: null, actorUserId: req.user!.userId, type: "NOTE", content: d.followUpNotes || "Lead updated", metadata: { changedFields: Object.keys(d) } });
+    let nextAssigneeIds: string[] | null = null;
+    if (d.assignedToIds !== undefined || d.assignedToId !== undefined) {
+      if (req.user!.role !== "ADMIN") {
+        return res.status(403).json({ error: "Only administrators can reassign leads." });
+      }
+      const rawIds = d.assignedToIds !== undefined
+        ? d.assignedToIds
+        : (d.assignedToId ? [d.assignedToId] : []);
+      const uniqueIds = Array.from(new Set(rawIds.filter(Boolean)));
+      if (uniqueIds.length) {
+        const validUsers = await db.select({ _id: users._id }).from(users)
+          .where(and(inArray(users._id, uniqueIds), eq(users.disabled, false)));
+        if (validUsers.length !== uniqueIds.length) {
+          return res.status(400).json({ error: "Choose active employees or team members only." });
+        }
+      }
+      nextAssigneeIds = uniqueIds;
+      patch.assignedToId = uniqueIds[0] ?? null;
+    }
+
+    const [updated] = await db.update(leads).set(patch).where(eq(leads._id, lead._id)).returning();
+    if (nextAssigneeIds !== null) {
+      await syncLeadAssignments(db, lead._id, nextAssigneeIds, req.user!.userId);
+      const newlyAdded = nextAssigneeIds.filter((id) => !existingAssigneeIds.includes(id) && id !== req.user!.userId);
+      if (newlyAdded.length) {
+        await createNotifications(newlyAdded, {
+          type: "general",
+          title: "Lead assigned to you",
+          message: `Lead "${lead.clientName}" has been assigned to you.`,
+          actorUserId: req.user!.userId,
+          data: { href: "/employee/dashboard?tab=leads" },
+        }).catch(() => []);
+      }
+    }
+    await db.insert(leadActivities).values({ leadId: lead._id, cpId: null, actorUserId: req.user!.userId, type: "NOTE", content: d.followUpNotes || (nextAssigneeIds !== null ? "Lead assignees updated" : "Lead updated"), metadata: { changedFields: Object.keys(d) } });
     await logAudit({ userId: req.user!.userId, action: "employee.lead.update", resourceType: "lead", resourceId: String(req.params.id), metadata: { changedFields: Object.keys(d) } });
-    return res.json({ lead: updated });
+    const [enriched] = await enrichLeadsWithAssignees(db, [updated]);
+    return res.json({ lead: enriched ?? updated });
   } catch (err) { next(err); }
 });
 
@@ -1564,7 +1666,8 @@ router.post("/leads/:id/calls", requireRole("EMPLOYEE"), async (req: AuthedReque
     if (!hasPermission(emp.permissions, "telecalling.use")) return res.status(403).json({ error: "Telecalling access is not enabled." });
     const db = getDb();
     const [lead] = await db.select().from(leads).where(eq(leads._id, String(req.params.id))).limit(1);
-    if (!lead || !canAccessEmployeeLead(emp.permissions, lead, req.user!.userId, "lead.call.own", "lead.call.assigned")) return res.status(404).json({ error: "Lead not found." });
+    const assigneeIds = lead ? await getLeadAssigneeIds(db, lead._id, lead.assignedToId) : [];
+    if (!lead || !canAccessEmployeeLead(emp.permissions, { ...lead, assignedToIds: assigneeIds }, req.user!.userId, "lead.call.own", "lead.call.assigned")) return res.status(404).json({ error: "Lead not found." });
     const d = parsed.data;
     const [activity] = await db.insert(leadActivities).values({
       leadId: lead._id, cpId: null, actorUserId: req.user!.userId, type: "CALL",
@@ -1592,17 +1695,19 @@ router.post("/leads/:id/calls", requireRole("EMPLOYEE"), async (req: AuthedReque
 
 router.get("/leads/:id/activities", async (req: AuthedRequest, res, next) => {
   try {
-    const [lead] = await getDb().select().from(leads).where(eq(leads._id, String(req.params.id))).limit(1);
+    const db = getDb();
+    const [lead] = await db.select().from(leads).where(eq(leads._id, String(req.params.id))).limit(1);
     if (!lead) return res.status(404).json({ error: "Lead not found." });
     if (req.user!.role === "EMPLOYEE") {
       const emp = await needEmployee(req, res); if (!emp) return;
-      if (!canAccessEmployeeLead(emp.permissions, lead, req.user!.userId, "lead.read.own", "lead.read.assigned")) return res.status(404).json({ error: "Lead not found." });
+      const assigneeIds = await getLeadAssigneeIds(db, lead._id, lead.assignedToId);
+      if (!canAccessEmployeeLead(emp.permissions, { ...lead, assignedToIds: assigneeIds }, req.user!.userId, "lead.read.own", "lead.read.assigned")) return res.status(404).json({ error: "Lead not found." });
     } else if (req.user!.role !== "ADMIN") return res.status(403).json({ error: "Insufficient permissions." });
     const [activities, followUps] = await Promise.all([
-      getDb().select().from(leadActivities).where(eq(leadActivities.leadId, lead._id)).orderBy(desc(leadActivities.createdAt)),
+      db.select().from(leadActivities).where(eq(leadActivities.leadId, lead._id)).orderBy(desc(leadActivities.createdAt)),
       req.user!.role === "ADMIN"
-        ? getDb().select().from(leadFollowUps).where(eq(leadFollowUps.leadId, lead._id)).orderBy(desc(leadFollowUps.dueAt))
-        : getDb().select().from(leadFollowUps).where(and(eq(leadFollowUps.leadId, lead._id), eq(leadFollowUps.cpId, req.user!.userId))).orderBy(desc(leadFollowUps.dueAt)),
+        ? db.select().from(leadFollowUps).where(eq(leadFollowUps.leadId, lead._id)).orderBy(desc(leadFollowUps.dueAt))
+        : db.select().from(leadFollowUps).where(and(eq(leadFollowUps.leadId, lead._id), eq(leadFollowUps.cpId, req.user!.userId))).orderBy(desc(leadFollowUps.dueAt)),
     ]);
     return res.json({ activities, followUps });
   } catch (err) { next(err); }
@@ -1617,7 +1722,8 @@ router.post("/leads/:id/followups", async (req: AuthedRequest, res, next) => {
     if (!lead) return res.status(404).json({ error: "Lead not found." });
     if (req.user!.role === "EMPLOYEE") {
       const emp = await needEmployee(req, res); if (!emp) return;
-      if (!canAccessEmployeeLead(emp.permissions, lead, req.user!.userId, "followup.create.own", "followup.create.assigned")) return res.status(404).json({ error: "Lead not found." });
+      const assigneeIds = await getLeadAssigneeIds(db, lead._id, lead.assignedToId);
+      if (!canAccessEmployeeLead(emp.permissions, { ...lead, assignedToIds: assigneeIds }, req.user!.userId, "followup.create.own", "followup.create.assigned")) return res.status(404).json({ error: "Lead not found." });
     } else if (req.user!.role !== "ADMIN") return res.status(403).json({ error: "Insufficient permissions." });
     const dueAt = parseDate(parsed.data.dueAt);
     if (!dueAt) return res.status(400).json({ error: "Enter a valid follow-up date." });
@@ -1665,8 +1771,9 @@ router.post("/site-visits", requireRole("EMPLOYEE"), async (req: AuthedRequest, 
     const db = getDb();
     const emp = await needEmployee(req, res); if (!emp) return;
     if (!hasPermission(emp.permissions, "sitevisit.create")) return res.status(403).json({ error: "Site visit scheduling is not enabled." });
-    const [lead] = await db.select().from(leads).where(and(eq(leads._id, parsed.data.leadId), or(eq(leads.submittedById, req.user!.userId), eq(leads.assignedToId, req.user!.userId))!)).limit(1);
-    if (!lead || !canAccessEmployeeLead(emp.permissions, lead, req.user!.userId, "lead.read.own", "lead.read.assigned")) return res.status(404).json({ error: "Lead not found." });
+    const [lead] = await db.select().from(leads).where(and(eq(leads._id, parsed.data.leadId), or(eq(leads.submittedById, req.user!.userId), isEmployeeAssignedLeadSql(req.user!.userId))!)).limit(1);
+    const assigneeIds = lead ? await getLeadAssigneeIds(db, lead._id, lead.assignedToId) : [];
+    if (!lead || !canAccessEmployeeLead(emp.permissions, { ...lead, assignedToIds: assigneeIds }, req.user!.userId, "lead.read.own", "lead.read.assigned")) return res.status(404).json({ error: "Lead not found." });
     const scheduledAt = parseDate(parsed.data.scheduledAt);
     if (!scheduledAt || scheduledAt < new Date()) return res.status(400).json({ error: "Choose a future site-visit date and time." });
     const [visit] = await db.insert(siteVisits).values({
@@ -1825,7 +1932,7 @@ router.get("/audit-logs", requireRole("ADMIN"), async (req: AuthedRequest, res, 
         db.select({ id: employeeAttendance._id }).from(employeeAttendance).where(eq(employeeAttendance.employeeId, emp._id)),
         db.select({ id: employeeSalaryRecords._id }).from(employeeSalaryRecords).where(eq(employeeSalaryRecords.employeeId, emp._id)),
         emp.accountUserId ? db.select({ id: siteVisits._id }).from(siteVisits).where(eq(siteVisits.responsibleUserId, emp.accountUserId)) : Promise.resolve([]),
-        emp.accountUserId ? db.select({ id: leads._id }).from(leads).where(or(eq(leads.submittedById, emp.accountUserId), eq(leads.assignedToId, emp.accountUserId))) : Promise.resolve([]),
+        emp.accountUserId ? db.select({ id: leads._id }).from(leads).where(or(eq(leads.submittedById, emp.accountUserId), isEmployeeAssignedLeadSql(emp.accountUserId))!) : Promise.resolve([]),
       ]);
       employeeResourceIds.push(...tasks.map((r) => String(r.id)), ...taskAssignments.map((r) => String(r.id)), ...attendanceRows.map((r) => String(r.id)), ...salaries.map((r) => String(r.id)), ...visits.map((r) => String(r.id)), ...relatedLeads.map((r) => String(r.id)));
     }
@@ -1851,15 +1958,23 @@ router.get("/performance", requireRole("ADMIN"), async (req: AuthedRequest, res,
     if (fromDate && toDate && fromDate > toDate) return res.status(400).json({ error: "Start date must be before end date." });
     const department = typeof req.query.department === "string" ? req.query.department : "";
     const employeeFilter = typeof req.query.employeeId === "string" ? req.query.employeeId : "";
-    const [employeeRows, taskRows, taskAssignmentRows, leadRows, callRows, visitRows, attendanceRows] = await Promise.all([
+    const [employeeRows, taskRows, taskAssignmentRows, leadRows, leadAssignmentRows, callRows, visitRows, attendanceRows] = await Promise.all([
       db.select().from(employees).orderBy(employees.name),
       db.select().from(employeeTasks),
       db.select().from(employeeTaskAssignments),
       db.select().from(leads),
+      db.select().from(leadAssignments),
       db.select().from(leadActivities).where(eq(leadActivities.type, "CALL")),
       db.select().from(siteVisits),
       db.select().from(employeeAttendance),
     ]);
+    const assignedLeadIdsByUser = new Map<string, Set<string>>();
+    for (const row of leadAssignmentRows) {
+      const uid = String(row.userId);
+      const set = assignedLeadIdsByUser.get(uid) ?? new Set<string>();
+      set.add(String(row.leadId));
+      assignedLeadIdsByUser.set(uid, set);
+    }
     const inRange = (date: Date | null | undefined) => !!date && (!fromDate || date >= fromDate) && (!toDate || date <= toDate);
     const rows = employeeRows.filter((e) =>
       (!department || e.department === department) && (!employeeFilter || String(e._id) === employeeFilter)
@@ -1871,7 +1986,10 @@ router.get("/performance", requireRole("ADMIN"), async (req: AuthedRequest, res,
       const taskItems = taskRows.filter((task) => String(task.employeeId) === String(emp._id) || assignedTaskIds.has(String(task._id)));
       const statusForEmployee = (task: typeof employeeTasks.$inferSelect) => assignmentByTask.get(String(task._id))?.status ?? task.status;
       const completionTimeForEmployee = (task: typeof employeeTasks.$inferSelect) => assignmentByTask.get(String(task._id))?.completedAt ?? task.completedAt ?? task.updatedAt;
-      const myLeads = leadRows.filter((l) => userId && (String(l.submittedById) === userId || String(l.assignedToId) === userId));
+      const assignedSet = assignedLeadIdsByUser.get(userId);
+      const isAssignedToUser = (l: typeof leads.$inferSelect) =>
+        Boolean(userId && (String(l.assignedToId) === userId || assignedSet?.has(String(l._id))));
+      const myLeads = leadRows.filter((l) => userId && (String(l.submittedById) === userId || isAssignedToUser(l)));
       const calls = callRows.filter((c) => userId && String(c.actorUserId ?? "") === userId && inRange(c.createdAt) && myLeads.some((l) => String(l._id) === String(c.leadId)));
       const visits = visitRows.filter((v) => userId && String(v.responsibleUserId ?? "") === userId && inRange(v.scheduledAt));
       const attendance = attendanceRows.filter((a) => String(a.employeeId) === String(emp._id) && (!fromDate || a.attendanceDate >= dateInIndia(fromDate)) && (!toDate || a.attendanceDate <= dateInIndia(toDate)));
@@ -1884,7 +2002,7 @@ router.get("/performance", requireRole("ADMIN"), async (req: AuthedRequest, res,
         status: emp.status, accountLinked: !!emp.accountUserId,
         tasksCompleted: completedTasks.length, tasksOverdue: overdueTasks.length,
         tasksOpen: taskItems.filter((task) => !["COMPLETED", "CANCELLED"].includes(statusForEmployee(task))).length,
-        leadsSubmitted: submitted.length, leadsAssigned: myLeads.filter((l) => String(l.assignedToId) === userId && inRange(l.createdAt)).length,
+        leadsSubmitted: submitted.length, leadsAssigned: myLeads.filter((l) => isAssignedToUser(l) && inRange(l.createdAt)).length,
         callsLogged: calls.length, siteVisitsScheduled: visits.length,
         siteVisitsCompleted: visits.filter((v) => v.status === "COMPLETED").length,
         attendancePresentDays: attendance.filter((a) => a.status === "PRESENT").length,

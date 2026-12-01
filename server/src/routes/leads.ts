@@ -1,9 +1,9 @@
 import { Router } from "express";
 import { zodMessage } from "../lib/validationError";
-import { and, desc, eq, gte, inArray, or } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { getDb } from "../config/db";
-import { leads, leadActivities, projects, users, LeadStage } from "../db/schema";
+import { leads, leadAssignments, leadActivities, projects, users, LeadStage } from "../db/schema";
 import { isValidId } from "../lib/ids";
 import { createLeadSchema, updateLeadStageSchema } from "../lib/validations/leads";
 import { authenticate, requireRole, AuthedRequest } from "../middleware/auth";
@@ -25,7 +25,11 @@ router.get("/", async (req: AuthedRequest, res) => {
   if (projectId && isValidId(String(projectId))) conditions.push(eq(leads.projectId, String(projectId)));
 
   if (user.role === "CP") {
-    conditions.push(or(eq(leads.submittedById, user.userId), eq(leads.assignedToId, user.userId))!);
+    conditions.push(or(
+      eq(leads.submittedById, user.userId),
+      eq(leads.assignedToId, user.userId),
+      sql`EXISTS (SELECT 1 FROM "lead_assignments" la WHERE la."lead_id" = ${leads._id} AND la."user_id" = ${user.userId})`,
+    )!);
   } else if (user.role === "DEVELOPER") {
     // Developers only see leads on their own projects — resolved via a join.
     const myProjects = await db
@@ -172,7 +176,9 @@ router.patch("/:id", async (req: AuthedRequest, res) => {
   if (!lead) return res.status(404).json({ error: "Lead not found" });
 
   const user = req.user!;
-  if (user.role === "CP" && String(lead.assignedToId) !== user.userId) {
+  const [assignmentRow] = await db.select({ _id: leadAssignments._id }).from(leadAssignments)
+    .where(and(eq(leadAssignments.leadId, lead._id), eq(leadAssignments.userId, user.userId))).limit(1);
+  if (user.role === "CP" && String(lead.assignedToId) !== user.userId && !assignmentRow) {
     return res.status(403).json({ error: "You can only update leads assigned to you" });
   }
   const [leadProject] = await db

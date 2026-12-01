@@ -874,6 +874,24 @@ export const leads = pgTable(
   ]
 );
 
+/** Many-to-many assignments linking central CRM leads to one or more employees/staff. */
+export const leadAssignments = pgTable(
+  "lead_assignments",
+  {
+    _id: uuid("id").defaultRandom().primaryKey(),
+    leadId: uuid("lead_id").notNull().references(() => leads._id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users._id, { onDelete: "cascade" }),
+    assignedByUserId: uuid("assigned_by_user_id").references(() => users._id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("lead_assignments_lead_user_uidx").on(t.leadId, t.userId),
+    index("lead_assignments_user_idx").on(t.userId),
+    index("lead_assignments_lead_idx").on(t.leadId),
+  ],
+);
+export type ILeadAssignment = typeof leadAssignments.$inferSelect;
+
 /** Admin-only intake for paid-ad leads and manually captured buyer enquiries. */
 export const buyerCrmLeads = pgTable(
   "buyer_crm_leads",
@@ -923,6 +941,24 @@ export const buyerCrmLeads = pgTable(
   ],
 );
 export type IBuyerCrmLead = typeof buyerCrmLeads.$inferSelect;
+
+/** Many-to-many assignments linking Buyer CRM leads to one or more employees/staff. */
+export const buyerCrmLeadAssignments = pgTable(
+  "buyer_crm_lead_assignments",
+  {
+    _id: uuid("id").defaultRandom().primaryKey(),
+    leadId: uuid("lead_id").notNull().references(() => buyerCrmLeads._id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users._id, { onDelete: "cascade" }),
+    assignedByUserId: uuid("assigned_by_user_id").references(() => users._id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("buyer_crm_lead_assignments_lead_user_uidx").on(t.leadId, t.userId),
+    index("buyer_crm_lead_assignments_user_idx").on(t.userId),
+    index("buyer_crm_lead_assignments_lead_idx").on(t.leadId),
+  ],
+);
+export type IBuyerCrmLeadAssignment = typeof buyerCrmLeadAssignments.$inferSelect;
 
 /** Admin-managed mappings linking Meta Lead Gen forms and ads directly to projects/sites. */
 export const metaAdFormMappings = pgTable(

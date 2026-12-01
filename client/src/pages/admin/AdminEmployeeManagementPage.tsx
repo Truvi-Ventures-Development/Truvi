@@ -25,7 +25,7 @@ type TaskActivity = { history: TaskHistoryItem[]; comments: TaskComment[] };
 type TaskAssignee = { employeeId: string; name: string; employeeCode?: string | null; status: string };
 type Task = { _id: string; employeeId: string; title: string; description?: string | null; taskType: string; priority: string; status: string; taskStatus?: string; deadlineAt?: string | null; createdAt: string; assignees?: TaskAssignee[]; assignedEmployeeIds?: string[]; attachments?: TaskAttachment[] };
 type LeaveRequest = { _id: string; employeeId: string; employeeName?: string; employeeCode?: string; department?: string; leaveType: string; startDate: string; endDate: string; totalDays: number; reason: string; status: string; reviewNotes?: string | null; createdAt: string };
-type Lead = { _id: string; leadNo?: number; clientName: string; clientPhone: string; clientEmail?: string | null; projectId: string; submittedById: string; assignedToId?: string | null; stage: string; source: string; leadTemperature?: string | null; siteVisitStatus?: string | null; nextFollowUpAt?: string | null; createdAt: string };
+type Lead = { _id: string; leadNo?: number; clientName: string; clientPhone: string; clientEmail?: string | null; projectId: string; submittedById: string; assignedToId?: string | null; assignedToIds?: string[]; assignedEmployees?: Array<{ _id: string; name: string }>; stage: string; source: string; leadTemperature?: string | null; siteVisitStatus?: string | null; nextFollowUpAt?: string | null; createdAt: string };
 type Visit = { _id: string; leadId?: string | null; projectId: string; projectName?: string; clientName?: string; clientPhone?: string; responsibleUserId?: string | null; scheduledAt: string; status: string; reportNotes?: string | null };
 type Attendance = { _id: string; employeeId: string; attendanceDate: string; status: string; checkInAt?: string | null; checkOutAt?: string | null; workingMinutes?: number | null; correctionReason?: string | null };
 type Salary = { _id: string; employeeId: string; employeeName?: string; employeeCode?: string; monthKey: string; grossSalary: number; allowances: number; deductions: number; netPayable: number; status: string; paymentDate?: string | null; paymentReference?: string | null };
@@ -303,6 +303,8 @@ export default function AdminEmployeeManagementPage() {
   const [taskForm, setTaskForm] = useState({ employeeId: "", employeeIds: [] as string[], title: "", description: "", priority: "MEDIUM", deadlineAt: "", category: "GENERAL" });
   const [reassignTaskId, setReassignTaskId] = useState<string | null>(null);
   const [reassignEmployeeIds, setReassignEmployeeIds] = useState<string[]>([]);
+  const [reassignLeadItem, setReassignLeadItem] = useState<Lead | null>(null);
+  const [reassignLeadUserIds, setReassignLeadUserIds] = useState<string[]>([]);
   const [salaryForm, setSalaryForm] = useState({ employeeId: "", monthKey: new Date().toISOString().slice(0, 7), grossSalary: "", allowances: "0", deductions: "0", notes: "" });
   const [correction, setCorrection] = useState({ id: "", status: "PRESENT", correctionReason: "" });
 
@@ -311,13 +313,38 @@ export default function AdminEmployeeManagementPage() {
     [employees],
   );
 
-  async function reassignLead(leadId: string, assignedToId: string | null) {
+  function startReassignLead(lead: Lead) {
+    const ids = lead.assignedToIds?.length
+      ? lead.assignedToIds
+      : (lead.assignedToId ? [lead.assignedToId] : []);
+    setReassignLeadItem(lead);
+    setReassignLeadUserIds(Array.from(new Set(ids)));
+  }
+
+  async function saveLeadAssignees() {
+    if (!reassignLeadItem) return;
+    setBusy(true);
     try {
-      await api.patch(`/employees/leads/${leadId}`, { assignedToId });
-      toast.success("Lead reassigned successfully");
-      setLeads((prev) => prev.map((l) => (l._id === leadId ? { ...l, assignedToId } : l)));
+      const res = await api.patch(`/employees/leads/${reassignLeadItem._id}`, {
+        assignedToIds: reassignLeadUserIds,
+      });
+      toast.success(
+        reassignLeadUserIds.length
+          ? `Lead assigned to ${reassignLeadUserIds.length} employee(s).`
+          : "All assignees removed from lead."
+      );
+      const updatedLead = res.data?.lead;
+      if (updatedLead) {
+        setLeads((prev) => prev.map((l) => (l._id === reassignLeadItem._id ? { ...l, ...updatedLead } : l)));
+      } else {
+        await reload();
+      }
+      setReassignLeadItem(null);
+      setReassignLeadUserIds([]);
     } catch (err: any) {
-      toast.error(err?.response?.data?.error || "Failed to reassign lead");
+      toast.error(err?.response?.data?.error || "Failed to update lead assignees");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -503,12 +530,16 @@ export default function AdminEmployeeManagementPage() {
 
   const filteredLeads = useMemo(() => {
     let list = leads;
+    const isLeadAssignedToAny = (l: Lead, userIdSet: Set<string>) =>
+      (l.assignedToId && userIdSet.has(l.assignedToId)) ||
+      (l.assignedToIds?.some((id) => userIdSet.has(id)) ?? false);
     if (deptFilter !== "ALL") {
-      const deptAccountUserIds = new Set(employees.filter(e => e.department === deptFilter).map(e => e.accountUserId).filter(Boolean));
-      list = list.filter(l => (l.assignedToId && deptAccountUserIds.has(l.assignedToId)) || (l.submittedById && deptAccountUserIds.has(l.submittedById)));
+      const deptAccountUserIds = new Set(employees.filter(e => e.department === deptFilter).map(e => e.accountUserId).filter(Boolean) as string[]);
+      list = list.filter(l => isLeadAssignedToAny(l, deptAccountUserIds) || (l.submittedById && deptAccountUserIds.has(l.submittedById)));
     }
     if (leadAssigneeFilter !== "ALL") {
-      list = list.filter(l => l.assignedToId === leadAssigneeFilter || l.submittedById === leadAssigneeFilter);
+      const targetSet = new Set([leadAssigneeFilter]);
+      list = list.filter(l => isLeadAssignedToAny(l, targetSet) || l.submittedById === leadAssigneeFilter);
     }
     return list;
   }, [leads, deptFilter, leadAssigneeFilter, employees]);
@@ -1171,7 +1202,10 @@ export default function AdminEmployeeManagementPage() {
             </thead>
             <tbody>
               {filteredLeads.map((l) => {
-                const assignedEmp = employees.find(e => e.accountUserId === l.assignedToId);
+                const assigneeIds = l.assignedToIds?.length
+                  ? l.assignedToIds
+                  : (l.assignedToId ? [l.assignedToId] : []);
+                const assignedEmps = employees.filter((e) => e.accountUserId && assigneeIds.includes(e.accountUserId));
                 const isHot = l.leadTemperature === "HOT";
                 const isWarm = l.leadTemperature === "WARM";
                 return (
@@ -1195,23 +1229,28 @@ export default function AdminEmployeeManagementPage() {
                       </div>
                     </td>
                     <td className="p-3">
-                      <select
-                        value={l.assignedToId || ""}
-                        onChange={(e) => void reassignLead(l._id, e.target.value)}
-                        className="w-full max-w-[200px] rounded-lg border border-white/10 bg-background px-2.5 py-1.5 text-xs font-medium focus:border-primary"
-                      >
-                        <option value="">-- Unassigned --</option>
-                        {employees.filter(e => e.accountUserId && e.status !== "INACTIVE").map((emp) => (
-                          <option key={emp.id} value={emp.accountUserId!}>
-                            {emp.name} ({emp.department})
-                          </option>
-                        ))}
-                      </select>
-                      {assignedEmp && (
-                        <p className="mt-1 text-[11px] text-muted-foreground">
-                          {assignedEmp.department} · {assignedEmp.designation || "Staff"}
-                        </p>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {assignedEmps.length > 0 ? (
+                          assignedEmps.map((emp) => (
+                            <span
+                              key={emp.id}
+                              className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-0.5 text-xs font-medium text-foreground"
+                            >
+                              {emp.name}
+                              <span className="text-[10px] text-muted-foreground">({emp.department})</span>
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-xs italic text-amber-400/90">Unassigned</span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => startReassignLead(l)}
+                          className="rounded-lg border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary/20 transition"
+                        >
+                          {assignedEmps.length ? "Edit assignees" : "+ Assign"}
+                        </button>
+                      </div>
                     </td>
                     <td className="p-3">
                       <select
@@ -1269,6 +1308,77 @@ export default function AdminEmployeeManagementPage() {
             </p>
           )}
         </div>
+        {reassignLeadItem && (
+          <div className="mt-5 rounded-xl border border-primary/30 bg-background/70 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold">Assign Employees · {reassignLeadItem.clientName}</h3>
+                <p className="text-xs text-muted-foreground">Select one or more active employees for this lead.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => { setReassignLeadItem(null); setReassignLeadUserIds([]); }}
+                className="text-xs text-muted-foreground hover:text-foreground"
+              >
+                Close
+              </button>
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              {employees
+                .filter((employee) => employee.accountUserId && employee.status !== "INACTIVE")
+                .map((employee) => {
+                  const uid = employee.accountUserId!;
+                  const checked = reassignLeadUserIds.includes(uid);
+                  return (
+                    <label
+                      key={employee.id}
+                      className={`flex items-center gap-2 rounded-lg border p-3 text-xs cursor-pointer transition ${
+                        checked ? "border-primary/50 bg-primary/10" : "border-white/10 hover:bg-white/5"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(event) =>
+                          setReassignLeadUserIds((current) =>
+                            event.target.checked
+                              ? Array.from(new Set([...current, uid]))
+                              : current.filter((id) => id !== uid)
+                          )
+                        }
+                      />
+                      <span className="font-medium text-foreground">{employee.name}</span>
+                      <span className="ml-auto text-muted-foreground">{employee.department}</span>
+                    </label>
+                  );
+                })}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void saveLeadAssignees()}
+                className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50"
+              >
+                {busy ? "Saving…" : `Save assignees (${reassignLeadUserIds.length})`}
+              </button>
+              <button
+                type="button"
+                onClick={() => setReassignLeadUserIds([])}
+                className="rounded-xl border border-white/10 px-3 py-2 text-xs hover:bg-white/5"
+              >
+                Clear all
+              </button>
+              <button
+                type="button"
+                onClick={() => { setReassignLeadItem(null); setReassignLeadUserIds([]); }}
+                className="rounded-xl border border-white/10 px-3 py-2 text-xs hover:bg-white/5"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
       </Panel>}
 
       {tab === "visits" && <Panel

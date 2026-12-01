@@ -1740,7 +1740,13 @@ export default function EmployeeDashboardPage() {
                       <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
                         <span>Assigned to:</span>
                         <strong className="text-foreground">
-                          {lead.assignedTo?.name ? (lead.assignedTo.name === employee?.name ? "You" : lead.assignedTo.name) : "You"}
+                          {Array.isArray(lead.assignedUsers) && lead.assignedUsers.length > 0
+                            ? lead.assignedUsers
+                                .map((u: any) => (u.name === employee?.name ? "You" : u.name))
+                                .join(", ")
+                            : lead.assignedTo?.name
+                            ? (lead.assignedTo.name === employee?.name ? "You" : lead.assignedTo.name)
+                            : "You"}
                         </strong>
                       </div>
                     </div>

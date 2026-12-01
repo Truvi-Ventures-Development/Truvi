@@ -68,6 +68,8 @@ type Lead = {
   consentBasis: string | null;
   nextFollowUpAt: string | null;
   assignedTo: { _id: string; name: string } | null;
+  assignedToIds?: string[];
+  assignedUsers?: Array<{ _id: string; name: string }>;
   providerLeadId?: string | null;
   providerPageId?: string | null;
   providerFormId?: string | null;
@@ -243,9 +245,15 @@ const CALL_STATUSES = ["", "CONNECTED", "COMPLETED", "IN_PROGRESS", "RINGING", "
 
 const blankForm = () => ({
   fullName: "", phone: "", email: "", source: "META_AD" as Source, projectId: "", propertyType: "", preferredLocation: "",
-  budgetRange: "", purchasePurpose: "", purchaseTimeline: "", requirement: "", nextFollowUpAt: "", assignedToId: "",
+  budgetRange: "", purchasePurpose: "", purchaseTimeline: "", requirement: "", nextFollowUpAt: "", assignedToIds: [] as string[],
   contactConsent: true, consentBasis: "Direct online lead form consent",
 });
+
+function leadAssignees(row: Lead): Array<{ _id: string; name: string }> {
+  if (row.assignedUsers && row.assignedUsers.length > 0) return row.assignedUsers;
+  if (row.assignedTo) return [row.assignedTo];
+  return [];
+}
 
 export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeline" | "buyers" | "calls" } = {}) {
   const [searchParams] = useSearchParams();
@@ -264,6 +272,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
   const [projectId, setProjectId] = useState("");
   const [campaign, setCampaign] = useState("");
   const [isDuplicate, setIsDuplicate] = useState("");
+  const [assignedToFilter, setAssignedToFilter] = useState("");
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState(blankForm);
@@ -360,9 +369,17 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
 
   // Bulk Selection & Action State
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [bulkAssignee, setBulkAssignee] = useState("");
+  const [bulkAssignees, setBulkAssignees] = useState<string[]>([]);
+  const [bulkAssignMode, setBulkAssignMode] = useState<"replace" | "add">("replace");
+  const [bulkAssignOpen, setBulkAssignOpen] = useState(false);
   const [bulkStatusVal, setBulkStatusVal] = useState("");
   const [bulkLoading, setBulkLoading] = useState(false);
+
+  // Per-lead Multi-Employee Assign Modal
+  const [assignModalLead, setAssignModalLead] = useState<Lead | null>(null);
+  const [assignModalIds, setAssignModalIds] = useState<string[]>([]);
+  const [assignModalSearch, setAssignModalSearch] = useState("");
+  const [assignModalBusy, setAssignModalBusy] = useState(false);
 
   const loadSetup = useCallback(async () => {
     try {
@@ -400,6 +417,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
           projectId: projectId || undefined,
           campaign: campaign || undefined,
           isDuplicate: isDuplicate || undefined,
+          assignedTo: assignedToFilter || undefined,
         },
       });
       setRows(response.data.leads ?? []);
@@ -409,7 +427,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
     } finally {
       setLoading(false);
     }
-  }, [page, query, status, source, projectId, campaign, isDuplicate]);
+  }, [page, query, status, source, projectId, campaign, isDuplicate, assignedToFilter]);
 
   const loadBuyers = useCallback(async () => {
     setLoading(true);
@@ -444,12 +462,12 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
     else void loadBuyers();
   }, [tab, loadLeads, loadBuyers]);
 
-  useEffect(() => { setPage(1); }, [query, status, source, projectId, campaign, isDuplicate]);
+  useEffect(() => { setPage(1); }, [query, status, source, projectId, campaign, isDuplicate, assignedToFilter]);
   useEffect(() => { setBuyerPage(1); }, [buyerQuery]);
 
   useEffect(() => {
     setSelectedIds([]);
-  }, [page, query, status, source, projectId, campaign, isDuplicate]);
+  }, [page, query, status, source, projectId, campaign, isDuplicate, assignedToFilter]);
 
   const isAllSelected = rows.length > 0 && rows.every((r) => selectedIds.includes(r._id));
 
@@ -476,20 +494,59 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
       toast.error("Please select at least one lead.");
       return;
     }
+    if (!bulkAssignees.length && bulkAssignMode === "add") {
+      toast.error("Select at least one employee to add.");
+      return;
+    }
     setBulkLoading(true);
     try {
       const res = await api.patch("/buyer-crm/admin/leads/bulk-assign", {
         leadIds: selectedIds,
-        assignedToId: bulkAssignee || null,
+        assignedToIds: bulkAssignees,
+        mode: bulkAssignMode,
       });
-      toast.success(`${res.data.count || selectedIds.length} lead(s) assigned successfully.`);
+      toast.success(
+        bulkAssignees.length
+          ? `${res.data.count || selectedIds.length} lead(s) assigned to ${bulkAssignees.length} staff member(s).`
+          : `${res.data.count || selectedIds.length} lead(s) unassigned.`
+      );
       setSelectedIds([]);
-      setBulkAssignee("");
+      setBulkAssignees([]);
+      setBulkAssignOpen(false);
       await Promise.all([loadLeads(), loadSetup()]);
     } catch (error: any) {
       toast.error(error?.response?.data?.error || "Bulk assignment failed.");
     } finally {
       setBulkLoading(false);
+    }
+  }
+
+  function openAssignModal(lead: Lead) {
+    const existingIds = leadAssignees(lead).map((u) => u._id);
+    setAssignModalLead(lead);
+    setAssignModalIds(existingIds);
+    setAssignModalSearch("");
+  }
+
+  async function saveAssignModal() {
+    if (!assignModalLead) return;
+    setAssignModalBusy(true);
+    try {
+      await api.patch(`/buyer-crm/admin/leads/${assignModalLead._id}`, {
+        assignedToIds: assignModalIds,
+      });
+      toast.success(
+        assignModalIds.length
+          ? `Assigned to ${assignModalIds.length} team member(s).`
+          : "All assignees removed from lead."
+      );
+      setAssignModalLead(null);
+      setAssignModalIds([]);
+      await Promise.all([loadLeads(), loadSetup()]);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || "Could not update lead assignees.");
+    } finally {
+      setAssignModalBusy(false);
     }
   }
 
@@ -541,7 +598,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
         email: form.email.trim() || undefined,
         projectId: form.projectId || undefined,
         nextFollowUpAt: form.nextFollowUpAt ? new Date(form.nextFollowUpAt).toISOString() : undefined,
-        assignedToId: form.assignedToId || undefined,
+        assignedToIds: form.assignedToIds.length ? form.assignedToIds : undefined,
       });
       toast.success("Buyer saved to the pipeline.");
       setForm(blankForm());
@@ -902,15 +959,36 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
               </select>
             </label>
             {isAdmin && (
-              <label className="text-xs text-muted-foreground">
-                Assign to Staff
-                <select value={form.assignedToId} onChange={(e) => setFormField("assignedToId", e.target.value)} className={`${fieldClass} mt-1`}>
-                  <option value="">Unassigned</option>
-                  {staff.map((person) => (
-                    <option key={person._id} value={person._id}>{person.name} ({person.role})</option>
-                  ))}
-                </select>
-              </label>
+              <div className="text-xs text-muted-foreground sm:col-span-2">
+                <span>Assign to Staff (1 or more)</span>
+                <div className="mt-1 flex flex-wrap gap-1.5 rounded-xl border border-white/10 bg-background/70 p-2 max-h-28 overflow-y-auto">
+                  {staff.map((person) => {
+                    const checked = form.assignedToIds.includes(person._id);
+                    return (
+                      <button
+                        key={person._id}
+                        type="button"
+                        onClick={() =>
+                          setFormField(
+                            "assignedToIds",
+                            checked
+                              ? form.assignedToIds.filter((id) => id !== person._id)
+                              : [...form.assignedToIds, person._id]
+                          )
+                        }
+                        className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                          checked
+                            ? "border-sky-400 bg-sky-500/20 text-sky-200"
+                            : "border-white/10 bg-white/5 text-muted-foreground hover:text-foreground"
+                        }`}
+                      >
+                        {checked ? "✓ " : ""}{person.name} ({person.role})
+                      </button>
+                    );
+                  })}
+                  {staff.length === 0 && <span className="text-[11px] text-muted-foreground">No active staff available</span>}
+                </div>
+              </div>
             )}
             <label className="text-xs text-muted-foreground">
               Next follow-up date & time
@@ -1017,7 +1095,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
       {tab === "pipeline" ? (
         <>
           {/* Filters Bar */}
-          <section className={`${panelClass} grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-5`}>
+          <section className={`${panelClass} grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-6`}>
             <div className="relative">
               <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input
@@ -1039,6 +1117,14 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                 <option key={item.value} value={item.value}>{item.label}</option>
               ))}
             </select>
+            {isAdmin && (
+              <select value={assignedToFilter} onChange={(e) => setAssignedToFilter(e.target.value)} className={fieldClass}>
+                <option value="">All Employees</option>
+                {staff.map((person) => (
+                  <option key={person._id} value={person._id}>{person.name}</option>
+                ))}
+              </select>
+            )}
             <select value={campaign} onChange={(e) => setCampaign(e.target.value)} className={fieldClass}>
               <option value="">All Campaigns</option>
               {(summary?.distinctCampaigns ?? []).map((c) => (
@@ -1081,28 +1167,71 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
 
                   <div className="flex flex-wrap items-center gap-2">
                     {isAdmin && staff.length > 0 && (
-                      <div className="flex items-center gap-1.5">
-                        <select
-                          value={bulkAssignee}
-                          onChange={(e) => setBulkAssignee(e.target.value)}
-                          className="rounded-xl border border-white/15 bg-background/90 px-3 py-1.5 text-xs text-foreground outline-none focus:border-sky-400"
+                      <div className="relative flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setBulkAssignOpen((o) => !o)}
+                          className="rounded-xl border border-white/15 bg-background/90 px-3 py-1.5 text-xs text-foreground hover:border-sky-400 transition"
                         >
-                          <option value="">Select Employee to Assign…</option>
-                          {staff.map((person) => (
-                            <option key={person._id} value={person._id}>
-                              👤 {person.name} ({person.role})
-                            </option>
-                          ))}
+                          {bulkAssignees.length
+                            ? `${bulkAssignees.length} Employee${bulkAssignees.length > 1 ? "s" : ""} selected`
+                            : "Select Employees (1 or more)…"}
+                        </button>
+                        <select
+                          aria-label="Bulk assignment mode"
+                          value={bulkAssignMode}
+                          onChange={(e) => setBulkAssignMode(e.target.value as "replace" | "add")}
+                          className="rounded-xl border border-white/15 bg-background/90 px-2.5 py-1.5 text-xs text-foreground outline-none"
+                        >
+                          <option value="replace">Set exact</option>
+                          <option value="add">Add to existing</option>
                         </select>
                         <button
                           type="button"
-                          disabled={bulkLoading || !bulkAssignee}
+                          disabled={bulkLoading || (!bulkAssignees.length && bulkAssignMode === "add")}
                           onClick={() => void handleBulkAssign()}
                           className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-white shadow-md hover:bg-sky-400 disabled:opacity-50 transition"
                         >
                           <UserCheck size={13} />
-                          Assign Selected
+                          {bulkAssignees.length ? "Assign Selected" : "Unassign All"}
                         </button>
+
+                        {bulkAssignOpen && (
+                          <div className="absolute left-0 top-full mt-2 z-50 w-72 rounded-xl border border-white/15 bg-slate-900 p-2.5 shadow-2xl space-y-1.5">
+                            <div className="flex items-center justify-between pb-1 border-b border-white/10">
+                              <span className="text-[11px] font-semibold text-muted-foreground">Choose 1 or more employees</span>
+                              <button type="button" onClick={() => setBulkAssignOpen(false)} className="text-muted-foreground hover:text-foreground">
+                                <X size={13} />
+                              </button>
+                            </div>
+                            <div className="max-h-52 overflow-y-auto space-y-1">
+                              {staff.map((person) => {
+                                const checked = bulkAssignees.includes(person._id);
+                                return (
+                                  <label
+                                    key={person._id}
+                                    className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-xs hover:bg-white/5 cursor-pointer"
+                                  >
+                                    <input
+                                      type="checkbox"
+                                      checked={checked}
+                                      onChange={(e) =>
+                                        setBulkAssignees((prev) =>
+                                          e.target.checked
+                                            ? Array.from(new Set([...prev, person._id]))
+                                            : prev.filter((id) => id !== person._id)
+                                        )
+                                      }
+                                      className="h-3.5 w-3.5 rounded accent-sky-500"
+                                    />
+                                    <span className="truncate">{person.name}</span>
+                                    <span className="ml-auto text-[10px] text-muted-foreground">{person.role}</span>
+                                  </label>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
 
@@ -1138,8 +1267,10 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                   <LeadCard
                     key={row._id}
                     row={row}
+                    isAdmin={isAdmin}
                     selected={selectedIds.includes(row._id)}
                     onToggleSelect={() => toggleSelectOne(row._id)}
+                    onAssign={() => openAssignModal(row)}
                     expanded={expandedId === row._id}
                     onStatus={(val) => void updateLead(row._id, { status: val })}
                     onHistory={() => void toggleHistory(row._id)}
@@ -1241,17 +1372,38 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                                 General Requirement
                               </span>
                             )}
-                            {row.assignedTo ? (
-                              <p className="mt-1.5 text-[11px] text-muted-foreground flex items-center gap-1">
-                                <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400"></span>
-                                Owner: <strong className="text-foreground">{row.assignedTo.name}</strong>
-                              </p>
-                            ) : (
-                              <p className="mt-1.5 text-[11px] text-amber-400/90 flex items-center gap-1">
-                                <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400"></span>
-                                Owner: <span className="font-semibold italic">Unassigned</span>
-                              </p>
-                            )}
+                            {(() => {
+                              const assignees = leadAssignees(row);
+                              return (
+                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+                                  {assignees.length > 0 ? (
+                                    <>
+                                      <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                                      <span>Owner{assignees.length > 1 ? "s" : ""}:</span>
+                                      {assignees.map((u) => (
+                                        <span key={u._id} className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 text-[11px] font-medium text-foreground">
+                                          {u.name}
+                                        </span>
+                                      ))}
+                                    </>
+                                  ) : (
+                                    <>
+                                      <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-400" />
+                                      <span className="font-semibold italic text-amber-400/90">Unassigned</span>
+                                    </>
+                                  )}
+                                  {isAdmin && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openAssignModal(row)}
+                                      className="rounded-md border border-sky-500/30 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300 hover:bg-sky-500/20 transition"
+                                    >
+                                      {assignees.length ? "Edit" : "+ Assign"}
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })()}
                           </td>
 
                           {/* Meta Ad & Campaign */}
@@ -2040,6 +2192,114 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
           </div>
         </div>
       )}
+
+      {/* Multi-Employee Lead Assignment Modal */}
+      {assignModalLead && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-slate-900/95 p-5 shadow-2xl space-y-4">
+            <div className="flex items-start justify-between gap-2 border-b border-white/10 pb-3">
+              <div>
+                <h3 className="text-base font-bold text-foreground flex items-center gap-2">
+                  <UserCheck size={16} className="text-sky-400" />
+                  Assign Employees
+                </h3>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  {assignModalLead.fullName} · {assignModalLead.phone}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAssignModalLead(null)}
+                className="rounded-lg p-1 text-muted-foreground hover:bg-white/10 hover:text-foreground"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="relative">
+              <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input
+                value={assignModalSearch}
+                onChange={(e) => setAssignModalSearch(e.target.value)}
+                placeholder="Search employee name…"
+                className={`${fieldClass} pl-8`}
+              />
+            </div>
+
+            <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+              {staff
+                .filter((person) =>
+                  !assignModalSearch.trim() ||
+                  person.name.toLowerCase().includes(assignModalSearch.trim().toLowerCase()) ||
+                  person.role.toLowerCase().includes(assignModalSearch.trim().toLowerCase())
+                )
+                .map((person) => {
+                  const checked = assignModalIds.includes(person._id);
+                  return (
+                    <label
+                      key={person._id}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs cursor-pointer transition ${
+                        checked
+                          ? "border-sky-500/40 bg-sky-500/10 text-foreground"
+                          : "border-white/10 bg-white/[0.02] text-muted-foreground hover:bg-white/5"
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) =>
+                            setAssignModalIds((prev) =>
+                              e.target.checked
+                                ? Array.from(new Set([...prev, person._id]))
+                                : prev.filter((id) => id !== person._id)
+                            )
+                          }
+                          className="h-4 w-4 rounded accent-sky-500"
+                        />
+                        <span className="font-medium text-foreground truncate">{person.name}</span>
+                      </span>
+                      <span className="rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px]">
+                        {person.role}
+                      </span>
+                    </label>
+                  );
+                })}
+              {staff.length === 0 && (
+                <p className="py-6 text-center text-xs text-muted-foreground">No active staff accounts found.</p>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between border-t border-white/10 pt-3">
+              <button
+                type="button"
+                onClick={() => setAssignModalIds([])}
+                className="text-xs text-muted-foreground hover:text-foreground underline underline-offset-2"
+              >
+                Clear all ({assignModalIds.length} selected)
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setAssignModalLead(null)}
+                  className="rounded-xl border border-white/15 px-3.5 py-2 text-xs font-semibold hover:bg-white/5"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={assignModalBusy}
+                  onClick={() => void saveAssignModal()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
+                >
+                  {assignModalBusy && <Loader2 size={13} className="animate-spin" />}
+                  Save Assignees
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
@@ -2104,21 +2364,26 @@ function Pager({ page, totalPages, total, onPage }: { page: number; totalPages: 
 
 function LeadCard({
   row,
+  isAdmin,
   selected,
   onToggleSelect,
+  onAssign,
   expanded,
   onStatus,
   onHistory,
   children,
 }: {
   row: Lead;
+  isAdmin?: boolean;
   selected?: boolean;
   onToggleSelect?: () => void;
+  onAssign?: () => void;
   expanded: boolean;
   onStatus: (status: Status) => void;
   onHistory: () => void;
   children?: React.ReactNode;
 }) {
+  const assignees = leadAssignees(row);
   return (
     <article className={`${panelClass} p-4 space-y-3 transition ${selected ? "border-sky-500/50 bg-sky-500/[0.04]" : ""}`}>
       <div className="flex items-start justify-between gap-2">
@@ -2149,14 +2414,25 @@ function LeadCard({
             </div>
           </div>
         </div>
-        <div className="text-right">
+        <div className="text-right space-y-1">
           <span className="rounded-md border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-muted-foreground">
             {sourceLabel(row.source)}
           </span>
-          {row.assignedTo ? (
-            <p className="mt-1 text-[11px] text-muted-foreground">👤 {row.assignedTo.name}</p>
+          {assignees.length > 0 ? (
+            <p className="text-[11px] text-muted-foreground">
+              {assignees.map((u) => u.name).join(", ")}
+            </p>
           ) : (
-            <p className="mt-1 text-[11px] text-amber-400/90 italic">👤 Unassigned</p>
+            <p className="text-[11px] text-amber-400/90 italic">Unassigned</p>
+          )}
+          {isAdmin && onAssign && (
+            <button
+              type="button"
+              onClick={onAssign}
+              className="rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-300 hover:bg-sky-500/20 transition"
+            >
+              {assignees.length ? "Edit Assignees" : "+ Assign Staff"}
+            </button>
           )}
         </div>
       </div>
@@ -2264,14 +2540,14 @@ function ActivityPanel({
   onUpdate: (patch: Record<string, unknown>) => void;
 }) {
   const [followUp, setFollowUp] = useState(dateTimeInputValue(row.nextFollowUpAt));
-  const [assignee, setAssignee] = useState(row.assignedTo?._id ?? "");
+  const [assigneeIds, setAssigneeIds] = useState<string[]>(() => leadAssignees(row).map((u) => u._id));
   const [callingState, setCallingState] = useState<"IDLE" | "CALLING" | "CONNECTED">("IDLE");
   const [callDisposition, setCallDisposition] = useState("INTERESTED");
 
   useEffect(() => {
     setFollowUp(dateTimeInputValue(row.nextFollowUpAt));
-    setAssignee(row.assignedTo?._id ?? "");
-  }, [row._id, row.nextFollowUpAt, row.assignedTo?._id]);
+    setAssigneeIds(leadAssignees(row).map((u) => u._id));
+  }, [row._id, row.nextFollowUpAt, row.assignedTo?._id, row.assignedToIds?.join(",")]);
 
   function handleCallNow() {
     setCallingState("CALLING");
@@ -2398,30 +2674,43 @@ function ActivityPanel({
           />
         </label>
         {isAdmin && (
-          <label className="text-xs text-muted-foreground">
-            Assigned to
-            <select
-              value={assignee}
-              onChange={(e) => setAssignee(e.target.value)}
-              className={`${fieldClass} mt-1`}
-            >
-              <option value="">Unassigned</option>
-              {staff.map((person) => (
-                <option key={person._id} value={person._id}>{person.name}</option>
-              ))}
-            </select>
-          </label>
+          <div className="text-xs text-muted-foreground sm:col-span-2">
+            <span>Assigned to ({assigneeIds.length} selected)</span>
+            <div className="mt-1 flex flex-wrap gap-1.5 rounded-xl border border-white/10 bg-background/60 p-2 max-h-28 overflow-y-auto">
+              {staff.map((person) => {
+                const checked = assigneeIds.includes(person._id);
+                return (
+                  <button
+                    key={person._id}
+                    type="button"
+                    onClick={() =>
+                      setAssigneeIds((prev) =>
+                        checked ? prev.filter((id) => id !== person._id) : [...prev, person._id]
+                      )
+                    }
+                    className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                      checked
+                        ? "border-sky-400 bg-sky-500/20 text-sky-200"
+                        : "border-white/10 bg-white/5 text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {checked ? "✓ " : ""}{person.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         )}
         <button
           onClick={() =>
             onUpdate({
               nextFollowUpAt: followUp ? new Date(followUp).toISOString() : null,
-              ...(isAdmin ? { assignedToId: assignee || null } : {}),
+              ...(isAdmin ? { assignedToIds: assigneeIds } : {}),
             })
           }
           className="rounded-lg border border-white/15 px-3 py-2 text-xs font-semibold hover:bg-white/5 sm:col-span-2"
         >
-          Save follow-up reminder
+          Save follow-up &amp; assignees
         </button>
         <div className="text-[10px] text-muted-foreground sm:col-span-2 space-y-1">
           <p>Consent: {row.contactConsent ? row.consentBasis || "Confirmed" : "Not confirmed"}</p>

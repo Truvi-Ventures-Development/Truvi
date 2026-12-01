@@ -2040,6 +2040,37 @@ async function ensureSchema(db: Db): Promise<void> {
        "created_at" timestamptz NOT NULL DEFAULT now()
      )`,
     `CREATE INDEX IF NOT EXISTS "buyer_crm_activities_lead_created_idx" ON "buyer_crm_activities" ("lead_id", "created_at")`,
+    // Multi-employee assignment join tables + automatic backfill from legacy single assigned_to_id.
+    `CREATE TABLE IF NOT EXISTS "lead_assignments" (
+       "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+       "lead_id" uuid NOT NULL REFERENCES "leads"("id") ON DELETE CASCADE,
+       "user_id" uuid NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
+       "assigned_by_user_id" uuid REFERENCES "users"("id") ON DELETE SET NULL,
+       "created_at" timestamptz NOT NULL DEFAULT now(),
+       CONSTRAINT "lead_assignments_lead_user_uidx" UNIQUE ("lead_id", "user_id")
+     )`,
+    `CREATE INDEX IF NOT EXISTS "lead_assignments_user_idx" ON "lead_assignments" ("user_id")`,
+    `CREATE INDEX IF NOT EXISTS "lead_assignments_lead_idx" ON "lead_assignments" ("lead_id")`,
+    `INSERT INTO "lead_assignments" ("lead_id", "user_id", "created_at")
+       SELECT l."id", l."assigned_to_id", l."created_at"
+       FROM "leads" l
+       WHERE l."assigned_to_id" IS NOT NULL
+       ON CONFLICT ("lead_id", "user_id") DO NOTHING`,
+    `CREATE TABLE IF NOT EXISTS "buyer_crm_lead_assignments" (
+       "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+       "lead_id" uuid NOT NULL REFERENCES "buyer_crm_leads"("id") ON DELETE CASCADE,
+       "user_id" uuid NOT NULL REFERENCES "users"("id") ON DELETE CASCADE,
+       "assigned_by_user_id" uuid REFERENCES "users"("id") ON DELETE SET NULL,
+       "created_at" timestamptz NOT NULL DEFAULT now(),
+       CONSTRAINT "buyer_crm_lead_assignments_lead_user_uidx" UNIQUE ("lead_id", "user_id")
+     )`,
+    `CREATE INDEX IF NOT EXISTS "buyer_crm_lead_assignments_user_idx" ON "buyer_crm_lead_assignments" ("user_id")`,
+    `CREATE INDEX IF NOT EXISTS "buyer_crm_lead_assignments_lead_idx" ON "buyer_crm_lead_assignments" ("lead_id")`,
+    `INSERT INTO "buyer_crm_lead_assignments" ("lead_id", "user_id", "created_at")
+       SELECT b."id", b."assigned_to_id", b."created_at"
+       FROM "buyer_crm_leads" b
+       WHERE b."assigned_to_id" IS NOT NULL
+       ON CONFLICT ("lead_id", "user_id") DO NOTHING`,
     // Private investor-owner dialogue. Access is protected by a one-time
     // high-entropy browser capability token whose SHA-256 hash is stored here.
     `CREATE TABLE IF NOT EXISTS "investor_conversations" (
