@@ -131,7 +131,7 @@ export default function WelcomeGate() {
                 {/* Brand */}
                 <div className="flex flex-col items-center text-center">
                   <span className="welcome-gate-logo-tile grid size-10 place-items-center overflow-hidden rounded-xl bg-white p-1 shadow-[0_0_32px_rgba(59,130,246,0.45)]">
-                    <img src="/favicon-32.png" alt="Truvi" className="h-full w-full object-contain" />
+                    <img src="/brand/icon.png" alt="Truvi" className="h-full w-full object-contain" />
                   </span>
                   <h1 className="welcome-gate-title mt-3 font-display text-xl font-medium leading-snug text-white md:text-[1.35rem]">
                     Know the property <span className="welcome-gate-title-accent text-gradient-trust">before you buy it.</span>

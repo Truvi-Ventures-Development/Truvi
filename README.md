@@ -91,6 +91,14 @@ account creation is dead in the water unless these are configured:
 Optional
 
 - Razorpay credentials (test-mode checkout)
+- Google sign-in — create an OAuth 2.0 **Web application** client in Google
+  Cloud Console. Add the frontend origins to its Authorized JavaScript origins
+  (local: `http://localhost:5000` and `http://127.0.0.1:5000`; production: the
+  exact website origin). Set the same
+  client ID as `VITE_GOOGLE_CLIENT_ID` in the frontend build environment and
+  `GOOGLE_CLIENT_ID` on the API service. Google sign-in authenticates existing
+  Truvi accounts only; new accounts must complete the normal signup, consent,
+  and email/phone verification steps first.
 
 ## Deploying to Render
 

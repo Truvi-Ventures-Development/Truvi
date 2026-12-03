@@ -6,6 +6,7 @@ import { dashboardPath } from "@/lib/rolePaths";
 import { Input, Label, PasswordInput } from "@/components/ui/primitives";
 import { OtpStep } from "@/components/auth/OtpStep";
 import { AuthCard } from "@/components/auth/AuthShell";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { Loader2 } from "lucide-react";
 
 export default function LoginPage() {
@@ -14,7 +15,7 @@ export default function LoginPage() {
   const [searchParams] = useSearchParams();
   const roleParam = searchParams.get("role");
   const isAmbassador = roleParam === "AMBASSADOR";
-  const { login, user, isAuthenticated } = useAuth();
+  const { login, googleLogin, user, isAuthenticated } = useAuth();
   const authReturn = location.state as { returnTo?: string; siteVisitDraft?: unknown } | null;
   const presentationReturnTo =
     authReturn?.returnTo && /^\/inventory\/[^/]+\/presentation$/.test(authReturn.returnTo)
@@ -45,6 +46,7 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [feedbackTone, setFeedbackTone] = useState<"error" | "notice" | "credentials">("error");
   const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
   // Unverified accounts verify inline on this page instead of bouncing away.
   const [otpPhase, setOtpPhase] = useState<{
     email: string;
@@ -92,6 +94,37 @@ export default function LoginPage() {
     }
   }
 
+  async function onGoogleCredential(credential: string, nonce: string) {
+    setGoogleLoading(true);
+    setError(null);
+    setFeedbackTone("error");
+    try {
+      const loggedIn = await googleLogin(credential, nonce);
+      navigateAfterAuth(loggedIn);
+    } catch (err: any) {
+      const data = err?.response?.data;
+      if (data?.needsVerification) {
+        setOtpPhase({
+          email: data.email,
+          phone: data.phone,
+          initialDelivery: {
+            emailSent: typeof data.emailSent === "boolean" ? data.emailSent : undefined,
+            smsSent: typeof data.smsSent === "boolean" ? data.smsSent : undefined,
+          },
+        });
+        return;
+      }
+      if (err?.response?.status === 429 || data?.code === "LOGIN_RATE_LIMITED") {
+        setFeedbackTone("notice");
+        setError(data?.error || "Sign-in is temporarily paused. Please wait a few minutes before trying again.");
+        return;
+      }
+      setError(data?.error || "Google sign-in failed. Please try again or use your email and password.");
+    } finally {
+      setGoogleLoading(false);
+    }
+  }
+
   return (
     <main className="relative flex min-h-screen items-center justify-center px-4 py-12">
 
@@ -126,6 +159,14 @@ export default function LoginPage() {
             )}
 
             <form onSubmit={onSubmit} className="mt-7 space-y-4">
+              <div className="space-y-4">
+                <GoogleSignInButton disabled={loading || googleLoading} onCredential={onGoogleCredential} />
+                <div className="flex items-center gap-3 text-xs text-muted-foreground">
+                  <span className="h-px flex-1 bg-border" />
+                  <span>or sign in with email</span>
+                  <span className="h-px flex-1 bg-border" />
+                </div>
+              </div>
               <div>
                 <Label>Email</Label>
                 <Input
@@ -160,12 +201,12 @@ export default function LoginPage() {
               )}
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || googleLoading}
                 className="group relative mt-1 flex w-full items-center justify-center gap-2 overflow-hidden rounded-full bg-gradient-to-r from-[var(--trust)] via-[#3b82f6] to-[#2563eb] py-3.5 text-sm font-semibold text-white shadow-[0_12px_32px_-8px_rgba(59,130,246,0.7)] transition-all hover:shadow-[0_16px_40px_-6px_rgba(59,130,246,0.9)] active:scale-[0.99] disabled:opacity-60"
               >
                 <span aria-hidden className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/30 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-full" />
-                {loading && <Loader2 size={15} className="relative z-10 animate-spin" />}
-                <span className="relative z-10">{loading ? "Signing in…" : "Sign in"}</span>
+                {(loading || googleLoading) && <Loader2 size={15} className="relative z-10 animate-spin" />}
+                <span className="relative z-10">{loading ? "Signing in…" : googleLoading ? "Signing in with Google…" : "Sign in"}</span>
               </button>
               <p className="text-center text-sm text-muted-foreground">
                 New to Truvi?{" "}

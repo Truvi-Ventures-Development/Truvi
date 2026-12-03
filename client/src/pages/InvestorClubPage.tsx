@@ -33,7 +33,7 @@ const lifecycle = [
 const developerTypes = [
   { title: "Grade A developers", tag: "Established capability", copy: "Established developers with demonstrated project execution capabilities.", image: "/images/truvi-projects-dark-bg.jpg" },
   { title: "Grade B developers", tag: "Growing operators", copy: "Growing developers with relevant development and operational experience.", image: "/images/truvi-luxury-dark-bg.jpg" },
-  { title: "Emerging developers", tag: "Selected potential", copy: "Selected developers whose project capability and potential are subject to evaluation.", image: "/media/truvi-homepage-cityscape.webp" },
+  { title: "Emerging developers", tag: "Selected potential", copy: "Selected developers whose project capability and potential are subject to evaluation.", image: "/images/truvi-projects-dark-bg.jpg" },
 ];
 
 const capabilities = [
@@ -96,25 +96,43 @@ export default function InvestorClubPage() {
   const [expandedFaq, setExpandedFaq] = useState<number | null>(0);
 
   useEffect(() => {
-    document.title = "TRUVI Investor Club | Talk to the Owner";
-    const description = "Start a private real-estate investment conversation with Truvi. Discuss projects, land opportunities and development partnerships directly with our owner and team.";
-    let meta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
-    if (!meta) { meta = document.createElement("meta"); meta.name = "description"; document.head.appendChild(meta); }
+    const originalTitle = document.title;
+    document.title = "TRUVI Investor Club | Structured Real Estate Investment Opportunities";
+    const description = "Explore Truvi Investor Club, a real estate investment ecosystem connecting investors, strategic land opportunities, and experienced development partners through structured project-level participation.";
+    const existingDescription = document.querySelector<HTMLMetaElement>('meta[name="description"]');
+    const originalDescription = existingDescription?.content ?? null;
+    const meta = existingDescription ?? document.createElement("meta");
+    if (!existingDescription) { meta.name = "description"; document.head.appendChild(meta); }
     meta.content = description;
-    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (!canonical) { canonical = document.createElement("link"); canonical.rel = "canonical"; document.head.appendChild(canonical); }
+    const existingCanonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    const originalCanonical = existingCanonical?.href ?? null;
+    const canonical = existingCanonical ?? document.createElement("link");
+    if (!existingCanonical) { canonical.rel = "canonical"; document.head.appendChild(canonical); }
     canonical.href = "https://truviventures.com/investor-club";
     const openGraph: Array<[string, string]> = [
-      ["og:title", "TRUVI Investor Club | Talk to the Owner"],
+      ["og:title", "TRUVI Investor Club | Structured Real Estate Investment Opportunities"],
       ["og:description", description],
       ["og:url", "https://truviventures.com/investor-club"],
       ["og:image", "https://truviventures.com/images/truvi-projects-dark-bg.jpg"],
+      ["og:image:alt", "A Truvi real-estate project"],
+      ["og:type", "website"],
     ];
+    const previousOpenGraph = new Map<string, { element: HTMLMetaElement; content: string } | null>();
     openGraph.forEach(([key, value]) => {
       let tag = document.querySelector<HTMLMetaElement>(`meta[property="${key}"]`);
+      previousOpenGraph.set(key, tag ? { element: tag, content: tag.content } : null);
       if (!tag) { tag = document.createElement("meta"); tag.setAttribute("property", key); document.head.appendChild(tag); }
       tag.content = value;
     });
+    return () => {
+      document.title = originalTitle;
+      if (originalDescription === null) meta.remove(); else meta.content = originalDescription;
+      if (originalCanonical === null) canonical.remove(); else canonical.href = originalCanonical;
+      previousOpenGraph.forEach((previous, key) => {
+        if (previous) previous.element.content = previous.content;
+        else document.querySelector<HTMLMetaElement>(`meta[property="${key}"]`)?.remove();
+      });
+    };
   }, []);
 
   useEffect(() => {
@@ -129,18 +147,24 @@ export default function InvestorClubPage() {
   return (
     <main className="investor-club-page min-h-screen overflow-hidden bg-[#071321] text-white">
       <section className="relative isolate overflow-hidden bg-[#071321] px-5 pb-8 pt-12 text-white sm:px-8 sm:pb-10 sm:pt-16">
+        <img src="/images/truvi-luxury-dark-bg.jpg" alt="" fetchPriority="high" className="absolute inset-0 -z-10 h-full w-full object-cover opacity-20" />
+        <div className="absolute inset-0 -z-0 bg-gradient-to-b from-[#071321]/55 via-[#071321]/80 to-[#071321]" />
         <div className="absolute inset-0 -z-0 opacity-70 [background-image:radial-gradient(ellipse_at_50%_0%,rgba(59,130,246,.22),transparent_58%)]" />
         <div className="relative z-10 mx-auto max-w-7xl">
           <span className="inline-flex items-center gap-2 rounded-full border border-[#d7ad69]/35 bg-[#d7ad69]/[.08] px-4 py-2 text-[10px] font-semibold uppercase tracking-[.2em] text-[#f0d8aa] sm:text-xs">
-            <Sparkles size={13} /> Truvi Ventures · Interactive member experience
+            <Sparkles size={13} /> Truvi Ventures · Investor Club
           </span>
           <h1 className="mt-6 max-w-5xl font-display text-4xl font-medium leading-[1.06] tracking-[-.045em] text-white sm:text-5xl md:text-6xl lg:text-7xl">
-            Step inside the
-            <span className="block italic text-[#d7ad69]">Truvi Investor Club.</span>
+            Where Capital Meets
+            <span className="block italic text-[#d7ad69]">Real Estate Opportunities.</span>
           </h1>
           <p className="mt-5 max-w-2xl text-sm leading-7 text-white/65 sm:text-base sm:leading-8">
-            Explore the club, meet the people behind each opportunity, discover projects and open a private conversation with the right Truvi contact.
+            An organized real estate investment ecosystem connecting investors, strategic land opportunities, and experienced development partners through structured project-level participation.
           </p>
+          <div className="mt-7 flex flex-wrap gap-3">
+            <button onClick={() => scrollTo("process")} className="inline-flex min-h-12 items-center gap-2 rounded-full bg-[#d7ad69] px-6 py-3 text-sm font-semibold text-[#102033] transition hover:bg-[#efd6a8]">Explore our investment model <ArrowRight size={16} /></button>
+            <button onClick={() => scrollTo("register")} className="inline-flex min-h-12 items-center gap-2 rounded-full border border-white/25 px-6 py-3 text-sm font-semibold text-white transition hover:bg-white/10">Register investor interest <ArrowUpRight size={16} /></button>
+          </div>
         </div>
       </section>
 
@@ -297,13 +321,14 @@ export default function InvestorClubPage() {
                   <div className="relative h-56 overflow-hidden bg-slate-800">
                     {project.coverImageUrl ? <img src={project.coverImageUrl} alt={project.name} loading="lazy" className="h-full w-full object-cover transition duration-700 group-hover:scale-105" /> : <div className="grid h-full place-items-center text-white/30"><Building2 size={40} /></div>}
                     <span className="absolute left-4 top-4 rounded-full border border-white/20 bg-[#071321]/75 px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[.15em] text-[#60a5fa] backdrop-blur">{project.projectType || "Real estate"}</span>
+                    <span className="absolute right-4 top-4 rounded-full border border-white/20 bg-[#071321]/75 px-3 py-1.5 text-[10px] font-semibold text-white/85 backdrop-blur">{project.isVerified ? <span className="inline-flex items-center gap-1"><BadgeCheck size={12} /> Truvi verified</span> : "Approved listing"}</span>
                   </div>
                   <div className="p-6">
                     <h3 className="font-display text-2xl">{project.name}</h3>
                     <p className="mt-3 flex items-center gap-1.5 text-xs text-white/60"><MapPin size={13} />{[project.location, project.city].filter(Boolean).join(", ") || "Location on request"}</p>
                     <p className="mt-4 text-xs text-white/50">Development partner: {project.developer || "Not disclosed"}</p>
                     <div className="mt-5 flex items-center justify-between border-t border-white/10 pt-4">
-                      <span className="text-xs text-white/55">{project.availabilityStatus === "SOLD_OUT" ? "Sold out" : "Project listing"}</span>
+                      <span className="text-xs text-white/55">{project.availabilityStatus === "SOLD_OUT" ? "Sold out" : project.availabilityStatus ? project.availabilityStatus.replaceAll("_", " ").toLowerCase().replace(/^\w/, (letter) => letter.toUpperCase()) : "Status on request"}</span>
                       <Link to={"/projects/" + project._id} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#60a5fa] transition hover:text-white">View project <ArrowUpRight size={14} /></Link>
                     </div>
                   </div>

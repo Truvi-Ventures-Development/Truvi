@@ -35,6 +35,7 @@ let sessionInitializationPromise: Promise<void> | null = null;
 const NO_REFRESH_RETRY_ENDPOINTS = new Set([
   "/auth/signup",
   "/auth/login",
+  "/auth/google",
   "/auth/verify-account",
   "/auth/resend-otp",
   "/auth/forgot-password",

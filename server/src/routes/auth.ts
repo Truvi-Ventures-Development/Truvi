@@ -65,6 +65,10 @@ router.post("/signup", ...otpSendLimiter, authController.signup);
 
 router.post("/login", ...loginLimiter, authController.login);
 
+// Public: verify a Google ID token, match it to an existing verified account,
+// then issue the same session used by password sign-in.
+router.post("/google", ...loginLimiter, authController.googleLogin);
+
 // Public: confirm BOTH the emailed and texted OTPs, mark the account verified
 // and log in.
 router.post("/verify-account", ...otpVerifyLimiter, authController.verifyAccount);

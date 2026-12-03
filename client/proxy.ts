@@ -74,6 +74,7 @@ function pageContentSecurityPolicy(requestUrl: string): string {
     "'self'", apiOrigin, websocketOrigin(pageOrigin), websocketOrigin(apiOrigin),
     "https://maps.googleapis.com", "https://maps.gstatic.com", "https://places.googleapis.com",
     "https://api.razorpay.com", "https://checkout.razorpay.com",
+    "https://accounts.google.com/gsi/",
   ])];
   const imageSources = [...new Set([
     "'self'", "data:", "blob:", apiOrigin, ...mediaOrigins,
@@ -87,14 +88,14 @@ function pageContentSecurityPolicy(requestUrl: string): string {
     "object-src 'none'",
     "frame-ancestors 'self'",
     "form-action 'self'",
-    "script-src 'self' https://checkout.razorpay.com https://maps.googleapis.com https://maps.gstatic.com",
+    "script-src 'self' https://checkout.razorpay.com https://maps.googleapis.com https://maps.gstatic.com https://accounts.google.com/gsi/client",
     "script-src-attr 'none'",
-    "style-src 'self'",
+    "style-src 'self' https://accounts.google.com/gsi/style",
     "style-src-attr 'unsafe-inline'",
     "img-src " + imageSources.join(" "),
     "font-src 'self' data:",
     "connect-src " + connectSources.join(" "),
-    "frame-src 'self' https://checkout.razorpay.com https://api.razorpay.com",
+    "frame-src 'self' https://checkout.razorpay.com https://api.razorpay.com https://accounts.google.com/gsi/",
     "media-src " + mediaSources.join(" "),
     "worker-src 'self' blob:",
     "upgrade-insecure-requests",
@@ -104,6 +105,9 @@ function pageContentSecurityPolicy(requestUrl: string): string {
 function withPageSecurityHeaders(response: Response, request: Request): Response {
   const headers = new Headers(response.headers);
   headers.set("Content-Security-Policy", pageContentSecurityPolicy(request.url));
+  if (new URL(request.url).pathname === "/login") {
+    headers.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
+  }
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   headers.set("X-Frame-Options", "SAMEORIGIN");

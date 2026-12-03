@@ -21,6 +21,7 @@ export function getEnv() {
     host: process.env.HOST || "0.0.0.0",
     clientUrl: process.env.CLIENT_URL || "",
     publicUrl: process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || "",
+    googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || "",
     uploadDir: process.env.UPLOAD_DIR || "",
     // ── Razorpay ──────────────────────────────────────────────────────────
     razorpayKeyId: process.env.RAZORPAY_KEY_ID || "",

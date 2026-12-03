@@ -13,6 +13,13 @@ type Conversation = {
   investorName: string;
   investorEmail: string;
   investorPhone: string;
+  investorCity?: string | null;
+  profession?: string | null;
+  investmentExperience?: string | null;
+  preferredGeography?: string | null;
+  indicativeCapacity?: string | null;
+  preferredHorizon?: string | null;
+  preferredContactTime?: string | null;
   topic: string;
   projectName?: string | null;
   status: "WAITING_OWNER" | "WAITING_INVESTOR" | "CLOSED";
@@ -132,6 +139,15 @@ export default function AdminInvestorConversationsPage() {
   });
 
   const active = conversations.find((item) => item._id === activeId) || null;
+  const investorPreferences = active ? [
+    { label: "City", value: active.investorCity },
+    { label: "Profession / business", value: active.profession },
+    { label: "Investment experience", value: active.investmentExperience },
+    { label: "Preferred geography", value: active.preferredGeography },
+    { label: "Indicative capacity", value: active.indicativeCapacity },
+    { label: "Investment horizon", value: active.preferredHorizon },
+    { label: "Contact time", value: active.preferredContactTime },
+  ].filter((item) => item.value) : [];
 
   const sendReply = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -245,6 +261,16 @@ export default function AdminInvestorConversationsPage() {
               <div className="flex flex-wrap gap-3 border-b border-white/[.06] px-4 py-3 text-[10px] text-white/40 sm:px-6">
                 <span>{active.investorEmail}</span><span>{active.investorPhone}</span>{active.projectName && <span>Project · {active.projectName}</span>}
               </div>
+              {investorPreferences.length > 0 && (
+                <dl className="grid gap-x-5 gap-y-3 border-b border-white/[.06] bg-white/[.02] px-4 py-4 sm:grid-cols-2 sm:px-6 lg:grid-cols-3">
+                  {investorPreferences.map((item) => (
+                    <div key={item.label} className="min-w-0">
+                      <dt className="text-[9px] font-semibold uppercase tracking-[.13em] text-white/35">{item.label}</dt>
+                      <dd className="mt-1 break-words text-xs text-white/75">{item.value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
 
               <div className="flex-1 space-y-4 overflow-y-auto bg-[radial-gradient(ellipse_at_top,rgba(37,99,235,.09),transparent_48%)] px-4 py-5 sm:px-6">
                 {threadLoading && messages.length === 0 ? <p className="text-center text-xs text-white/40">Loading messages…</p> : messages.map((message) => {

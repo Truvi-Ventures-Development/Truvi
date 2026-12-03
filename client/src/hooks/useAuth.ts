@@ -24,6 +24,15 @@ export function useAuth() {
     [setAuth]
   );
 
+  const googleLogin = useCallback(
+    async (credential: string, nonce: string) => {
+      const res = await api.post("/auth/google", { credential, nonce });
+      setAuth(res.data.user as User, res.data.accessToken as string);
+      return res.data.user as User;
+    },
+    [setAuth]
+  );
+
   const signup = useCallback(async (payload: Record<string, unknown>) => {
     const res = await api.post("/auth/signup", payload);
     return res.data;
@@ -65,5 +74,5 @@ export function useAuth() {
     toast.success("You've been logged out");
   }, [clearAuth]);
 
-  return { user, accessToken, login, signup, verifyAccount, resendOtp, forgotPassword, resetPassword, logout, isAuthenticated: !!accessToken };
+  return { user, accessToken, login, googleLogin, signup, verifyAccount, resendOtp, forgotPassword, resetPassword, logout, isAuthenticated: !!accessToken };
 }

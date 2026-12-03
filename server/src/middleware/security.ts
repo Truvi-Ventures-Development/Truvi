@@ -61,9 +61,10 @@ export const securityHeaders = (req: import("express").Request, res: import("exp
       "https://checkout.razorpay.com",
       "https://maps.googleapis.com",
       "https://maps.gstatic.com",
+      "https://accounts.google.com/gsi/client",
     ],
     scriptSrcAttr: ["'none'"],
-    styleSrc: ["'self'"],
+    styleSrc: ["'self'", "https://accounts.google.com/gsi/style"],
     styleSrcAttr: ["'unsafe-inline'"],
     imgSrc: [
       "'self'", "data:", "blob:", ...apiOrigins, ...mediaOrigins,
@@ -75,8 +76,9 @@ export const securityHeaders = (req: import("express").Request, res: import("exp
       "'self'", ...apiOrigins, ...clientOrigins, ...socketOrigins,
       "https://maps.googleapis.com", "https://maps.gstatic.com", "https://places.googleapis.com",
       "https://api.razorpay.com", "https://checkout.razorpay.com",
+      "https://accounts.google.com/gsi/",
     ],
-    frameSrc: ["'self'", "https://checkout.razorpay.com", "https://api.razorpay.com"],
+    frameSrc: ["'self'", "https://checkout.razorpay.com", "https://api.razorpay.com", "https://accounts.google.com/gsi/"],
     mediaSrc: ["'self'", "data:", "blob:", ...apiOrigins, ...mediaOrigins],
     workerSrc: ["'self'", "blob:"],
     upgradeInsecureRequests: [],
@@ -84,6 +86,9 @@ export const securityHeaders = (req: import("express").Request, res: import("exp
 
   return helmet({
     contentSecurityPolicy: { directives },
+    crossOriginOpenerPolicy: {
+      policy: req.path === "/login" ? "same-origin-allow-popups" : "same-origin",
+    },
     crossOriginResourcePolicy: { policy: "cross-origin" },
   })(req, res, next);
 };

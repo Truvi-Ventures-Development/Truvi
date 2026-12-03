@@ -2095,6 +2095,14 @@ async function ensureSchema(db: Db): Promise<void> {
        "created_at" timestamptz NOT NULL DEFAULT now(),
        "updated_at" timestamptz NOT NULL DEFAULT now()
      )`,
+    `ALTER TABLE "investor_conversations"
+       ADD COLUMN IF NOT EXISTS "investor_city" text,
+       ADD COLUMN IF NOT EXISTS "profession" text,
+       ADD COLUMN IF NOT EXISTS "investment_experience" text,
+       ADD COLUMN IF NOT EXISTS "preferred_geography" text,
+       ADD COLUMN IF NOT EXISTS "indicative_capacity" text,
+       ADD COLUMN IF NOT EXISTS "preferred_horizon" text,
+       ADD COLUMN IF NOT EXISTS "preferred_contact_time" text`,
     `CREATE UNIQUE INDEX IF NOT EXISTS "investor_conversations_code_uidx" ON "investor_conversations" ("public_code")`,
     `CREATE UNIQUE INDEX IF NOT EXISTS "investor_conversations_token_uidx" ON "investor_conversations" ("access_token_hash")`,
     `CREATE INDEX IF NOT EXISTS "investor_conversations_status_last_message_idx" ON "investor_conversations" ("status", "last_message_at")`,

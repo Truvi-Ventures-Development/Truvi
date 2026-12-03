@@ -61,6 +61,13 @@ export default function InvestorDialogueExperience({ projects, projectsLoaded }:
   const [investorName, setInvestorName] = useState("");
   const [investorEmail, setInvestorEmail] = useState("");
   const [investorPhone, setInvestorPhone] = useState("");
+  const [investorCity, setInvestorCity] = useState("");
+  const [profession, setProfession] = useState("");
+  const [investmentExperience, setInvestmentExperience] = useState("");
+  const [preferredGeography, setPreferredGeography] = useState("");
+  const [indicativeCapacity, setIndicativeCapacity] = useState("");
+  const [preferredHorizon, setPreferredHorizon] = useState("");
+  const [preferredContactTime, setPreferredContactTime] = useState("");
   const [firstMessage, setFirstMessage] = useState("");
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [conversation, setConversation] = useState<InvestorConversation | null>(null);
@@ -131,6 +138,13 @@ export default function InvestorDialogueExperience({ projects, projectsLoaded }:
         investorName,
         investorEmail,
         investorPhone,
+        investorCity,
+        profession,
+        investmentExperience,
+        preferredGeography,
+        indicativeCapacity,
+        preferredHorizon,
+        preferredContactTime,
         topic,
         projectId: projectId || null,
         firstMessage,
@@ -180,6 +194,13 @@ export default function InvestorDialogueExperience({ projects, projectsLoaded }:
     setInvestorName("");
     setInvestorEmail("");
     setInvestorPhone("");
+    setInvestorCity("");
+    setProfession("");
+    setInvestmentExperience("");
+    setPreferredGeography("");
+    setIndicativeCapacity("");
+    setPreferredHorizon("");
+    setPreferredContactTime("");
     setFirstMessage("");
     setPrivacyAccepted(false);
     setError("");
@@ -191,6 +212,11 @@ export default function InvestorDialogueExperience({ projects, projectsLoaded }:
 
   return (
     <section id="register" className="scroll-mt-24 bg-[#061323] px-4 py-12 text-white sm:px-7 sm:py-16 lg:px-10 lg:py-20">
+      <div className="mx-auto mb-8 max-w-7xl">
+        <p className="text-[11px] font-semibold uppercase tracking-[.24em] text-[#60a5fa]">Investor interest</p>
+        <h2 className="mt-3 font-display text-3xl font-medium leading-tight tracking-[-.035em] text-white sm:text-4xl">Become part of the Truvi Investor Network.</h2>
+        <p className="mt-3 max-w-3xl text-sm leading-7 text-white/60 sm:text-base">Register your interest to receive information about our real estate investment ecosystem, upcoming opportunities, and investor network.</p>
+      </div>
       <div className="mx-auto max-w-7xl overflow-hidden rounded-[2rem] border border-white/10 bg-[#08182a] shadow-[0_35px_100px_-45px_rgba(0,0,0,.85)]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-5 py-4 sm:px-7">
           <div className="flex items-center gap-3">
@@ -316,14 +342,44 @@ export default function InvestorDialogueExperience({ projects, projectsLoaded }:
                         <label className="block text-xs text-white/65 sm:col-span-2">Email address *
                           <input required type="email" maxLength={254} autoComplete="email" value={investorEmail} onChange={(event) => setInvestorEmail(event.target.value)} placeholder="name@example.com" className="mt-2 w-full rounded-xl border border-white/15 bg-[#071426] px-3 py-3 text-sm text-white outline-none placeholder:text-white/30 focus:border-[#60a5fa]/60" />
                         </label>
+                        <label className="block text-xs text-white/65">City <span className="text-white/35">(optional)</span>
+                          <input maxLength={120} autoComplete="address-level2" value={investorCity} onChange={(event) => setInvestorCity(event.target.value)} placeholder="Your city" className="mt-2 w-full rounded-xl border border-white/15 bg-[#071426] px-3 py-3 text-sm text-white outline-none placeholder:text-white/30 focus:border-[#60a5fa]/60" />
+                        </label>
+                        <label className="block text-xs text-white/65">Profession / business <span className="text-white/35">(optional)</span>
+                          <input maxLength={120} autoComplete="organization-title" value={profession} onChange={(event) => setProfession(event.target.value)} placeholder="Profession or business" className="mt-2 w-full rounded-xl border border-white/15 bg-[#071426] px-3 py-3 text-sm text-white outline-none placeholder:text-white/30 focus:border-[#60a5fa]/60" />
+                        </label>
+                        <label className="block text-xs text-white/65">Investment experience <span className="text-white/35">(optional)</span>
+                          <select value={investmentExperience} onChange={(event) => setInvestmentExperience(event.target.value)} className="mt-2 w-full rounded-xl border border-white/15 bg-[#071426] px-3 py-3 text-sm text-white outline-none focus:border-[#60a5fa]/60">
+                            <option value="">Select experience</option><option>New to real estate investing</option><option>Some experience</option><option>Experienced investor</option><option>Prefer to discuss</option>
+                          </select>
+                        </label>
+                        <label className="block text-xs text-white/65">Preferred investment geography <span className="text-white/35">(optional)</span>
+                          <input maxLength={160} value={preferredGeography} onChange={(event) => setPreferredGeography(event.target.value)} placeholder="Cities, states or regions" className="mt-2 w-full rounded-xl border border-white/15 bg-[#071426] px-3 py-3 text-sm text-white outline-none placeholder:text-white/30 focus:border-[#60a5fa]/60" />
+                        </label>
+                        <label className="block text-xs text-white/65">Indicative investment capacity <span className="text-white/35">(optional)</span>
+                          <select value={indicativeCapacity} onChange={(event) => setIndicativeCapacity(event.target.value)} className="mt-2 w-full rounded-xl border border-white/15 bg-[#071426] px-3 py-3 text-sm text-white outline-none focus:border-[#60a5fa]/60">
+                            <option value="">Prefer not to say</option><option>Below ₹25 lakh</option><option>₹25–50 lakh</option><option>₹50 lakh–₹1 crore</option><option>₹1–5 crore</option><option>Above ₹5 crore</option><option>Prefer to discuss</option>
+                          </select>
+                        </label>
+                        <label className="block text-xs text-white/65">Preferred investment horizon <span className="text-white/35">(optional)</span>
+                          <select value={preferredHorizon} onChange={(event) => setPreferredHorizon(event.target.value)} className="mt-2 w-full rounded-xl border border-white/15 bg-[#071426] px-3 py-3 text-sm text-white outline-none focus:border-[#60a5fa]/60">
+                            <option value="">Select a horizon</option><option>Under 1 year</option><option>1–3 years</option><option>3–5 years</option><option>Over 5 years</option><option>Not decided</option>
+                          </select>
+                        </label>
+                        <label className="block text-xs text-white/65 sm:col-span-2">Preferred contact time <span className="text-white/35">(optional)</span>
+                          <select value={preferredContactTime} onChange={(event) => setPreferredContactTime(event.target.value)} className="mt-2 w-full rounded-xl border border-white/15 bg-[#071426] px-3 py-3 text-sm text-white outline-none focus:border-[#60a5fa]/60">
+                            <option value="">No preference</option><option>Morning</option><option>Afternoon</option><option>Evening</option>
+                          </select>
+                        </label>
                       </div>
                       <label className="block text-xs text-white/65">Your first message to the owner *
                         <textarea required rows={3} maxLength={2000} value={firstMessage} onChange={(event) => setFirstMessage(event.target.value)} placeholder="Tell the owner what you would like to understand or discuss…" className="mt-2 w-full resize-y rounded-xl border border-white/15 bg-[#071426] px-3 py-3 text-sm leading-6 text-white outline-none placeholder:text-white/30 focus:border-[#60a5fa]/60" />
                       </label>
                       <label className="flex items-start gap-3 text-[10px] leading-5 text-white/50">
                         <input type="checkbox" required checked={privacyAccepted} onChange={(event) => setPrivacyAccepted(event.target.checked)} className="mt-1 size-4 shrink-0 accent-[#3b82f6]" />
-                        <span>I acknowledge the <Link className="text-[#93c5fd] underline" to="/privacy-policy">Privacy Policy</Link> and consent to Truvi using these details to respond to this conversation.</span>
+                        <span>I acknowledge the <Link className="text-[#93c5fd] underline" to="/privacy-policy">Privacy Policy</Link> and consent to Truvi using these details to respond to this conversation and investor-interest enquiry.</span>
                       </label>
+                      <p className="text-[9px] leading-5 text-white/40">Submitting this form only registers your interest. It does not constitute an offer, investment application, allotment, or commitment. Any investment, where legally permitted, will be subject to eligibility checks, applicable regulatory requirements, disclosures, and definitive documentation.</p>
                       {error && <p role="alert" className="rounded-xl border border-rose-400/20 bg-rose-400/10 px-3 py-2 text-xs text-rose-200">{error}</p>}
                       <div className="flex flex-wrap items-center gap-3">
                         <button type="button" onClick={() => setMode("INTRO")} className="rounded-full border border-white/15 px-5 py-3 text-xs font-semibold text-white/65 transition hover:bg-white/5">Back</button>

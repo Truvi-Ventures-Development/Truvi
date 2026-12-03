@@ -41,6 +41,8 @@ import {
 } from "../services/authService";
 import { zodMessage } from "../lib/validationError";
 import { hashOtpForStorage, verifyStoredOtp } from "../lib/otpHash";
+import { GoogleSigningKeysUnavailable, verifyGoogleIdToken } from "../lib/googleIdToken";
+import { getEnv } from "../config/env";
 import { sanitizeUserForClient } from "../lib/sanitizeUser";
 
 // HTTP layer: validates requests, invokes auth services, and keeps the public
@@ -201,6 +203,62 @@ export const login = async (req: Request, res: Response) => {
       error: "Please verify your account. We've sent fresh codes to your email and phone.",
       needsVerification: true,
       email: user.email,
+      phone: maskPhone(user.phone),
+      emailSent,
+      smsSent,
+    });
+  }
+
+  return res.json(issueSession(res, user));
+};
+
+export const googleLogin = async (req: Request, res: Response) => {
+  const clientId = getEnv().googleClientId;
+  if (!clientId) {
+    return res.status(503).json({ error: "Google sign-in is not configured on this server." });
+  }
+
+  const credential = typeof req.body?.credential === "string" ? req.body.credential.trim() : "";
+  const nonce = typeof req.body?.nonce === "string" ? req.body.nonce.trim() : "";
+  if (!credential || credential.length > 16_384 || !/^[a-f0-9]{64}$/i.test(nonce)) {
+    return res.status(400).json({ error: "A valid Google sign-in credential is required." });
+  }
+
+  let identity: Awaited<ReturnType<typeof verifyGoogleIdToken>>;
+  try {
+    identity = await verifyGoogleIdToken(credential, clientId, nonce);
+  } catch (error) {
+    if (error instanceof GoogleSigningKeysUnavailable) {
+      return res.status(503).json({ error: "Google sign-in is temporarily unavailable. Please try again." });
+    }
+    return res.status(401).json({ error: "Google could not verify this sign-in. Please try again." });
+  }
+
+  const email = identity.email.toLowerCase().trim();
+  const [user] = await getDb().select().from(users).where(eq(users.email, email)).limit(1);
+  if (!user) {
+    return res.status(404).json({
+      error: "No Truvi account is linked to this Google email. Create an account first, then use Google sign-in.",
+      code: "GOOGLE_ACCOUNT_NOT_FOUND",
+    });
+  }
+  if (user.disabled) {
+    return res.status(403).json({ error: "This account has been deactivated. Contact Truvi support." });
+  }
+  if (user.approvalStatus !== "APPROVED") {
+    return res.status(403).json({
+      error: user.approvalStatus === "REJECTED"
+        ? "This account has been rejected. Contact Truvi support."
+        : "This account is pending admin approval.",
+    });
+  }
+
+  if (!user.emailVerified || !user.phoneVerified) {
+    const { emailSent, smsSent } = await issueVerificationOtps(user);
+    return res.status(403).json({
+      error: "Please finish verifying your Truvi email and phone number.",
+      needsVerification: true,
+      email,
       phone: maskPhone(user.phone),
       emailSent,
       smsSent,

@@ -20,6 +20,8 @@ services:
         value: 10000
       - key: CLIENT_URL
         sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
       - key: META_LEADS_VERIFY_TOKEN
         sync: false
       - key: META_LEADS_APP_SECRET
