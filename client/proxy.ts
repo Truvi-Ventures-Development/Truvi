@@ -105,9 +105,9 @@ function pageContentSecurityPolicy(requestUrl: string): string {
 function withPageSecurityHeaders(response: Response, request: Request): Response {
   const headers = new Headers(response.headers);
   headers.set("Content-Security-Policy", pageContentSecurityPolicy(request.url));
-  if (new URL(request.url).pathname === "/login") {
-    headers.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
-  }
+  // Google Identity Services opens a cross-origin OAuth popup. Apply this to
+  // every SPA document because client-side navigation does not fetch /login.
+  headers.set("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
   headers.set("X-Content-Type-Options", "nosniff");
   headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   headers.set("X-Frame-Options", "SAMEORIGIN");

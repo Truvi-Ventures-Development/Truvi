@@ -176,7 +176,7 @@ export default function LoginPage() {
             )}
 
             <form onSubmit={onSubmit} className="mt-7 space-y-4">
-              <div className="space-y-4">
+              <div className="auth-google-section space-y-4">
                 <GoogleSignInButton disabled={loading || googleLoading} onCredential={onGoogleCredential} />
                 <div className="flex items-center gap-3 text-xs text-muted-foreground">
                   <span className="h-px flex-1 bg-border" />
