@@ -36,10 +36,17 @@ describe("createApp production hosting", () => {
 
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/html");
+    expect(response.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups");
     expect(body).toContain("<div id=\"root\">");
     expect(presentationResponse.status).toBe(200);
     expect(presentationResponse.headers.get("content-type")).toContain("text/html");
+    expect(presentationResponse.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups");
     expect(presentationBody).toContain("<div id=\"root\">");
+
+    const loginResponse = await fetch(`http://127.0.0.1:${address.port}/login`);
+    const signupResponse = await fetch(`http://127.0.0.1:${address.port}/signup`);
+    expect(loginResponse.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups");
+    expect(signupResponse.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups");
 
     const missingAssetResponse = await fetch(
       `http://127.0.0.1:${address.port}/assets/__truvi_missing_chunk__.js`,

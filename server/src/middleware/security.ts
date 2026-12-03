@@ -87,7 +87,10 @@ export const securityHeaders = (req: import("express").Request, res: import("exp
   return helmet({
     contentSecurityPolicy: { directives },
     crossOriginOpenerPolicy: {
-      policy: req.path === "/login" ? "same-origin-allow-popups" : "same-origin",
+      // The app is an SPA: visitors can load the homepage with same-origin
+      // and navigate to login/signup without another document response. Keep
+      // OAuth popup communication available on every HTML route.
+      policy: "same-origin-allow-popups",
     },
     crossOriginResourcePolicy: { policy: "cross-origin" },
   })(req, res, next);

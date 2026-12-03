@@ -362,9 +362,9 @@ export default function SignupPage() {
             </p>
             </div>
 
-            <div className="mt-3 space-y-2 sm:col-span-2">
-              <p className="text-center text-xs text-muted-foreground">Continue with Google or create an account using email and password.</p>
-              <GoogleSignInButton disabled={isSubmitting || googleLoading} onCredential={onGoogleCredential} />
+            <div className="auth-google-section mt-3 space-y-2 sm:col-span-2">
+              <p className="text-center text-xs text-muted-foreground">New to Truvi? Choose Google or complete the form below.</p>
+              <GoogleSignInButton text="signup_with" disabled={isSubmitting || googleLoading} onCredential={onGoogleCredential} />
               {googleError && <p role="status" className="text-center text-xs leading-relaxed text-red-300">{googleError}</p>}
               {googleSignupIdentity && (
                 <p role="status" className="rounded-lg border border-emerald-400/20 bg-emerald-950/30 px-3 py-2 text-center text-xs leading-relaxed text-emerald-200">
