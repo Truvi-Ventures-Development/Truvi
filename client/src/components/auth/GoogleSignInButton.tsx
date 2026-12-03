@@ -5,10 +5,10 @@ type GoogleButtonOptions = {
   theme: "outline";
   size: "large";
   type: "standard";
-  text: "continue_with";
+  text: "continue_with" | "signup_with";
   shape: "pill";
   logo_alignment: "left";
-  width: number;
+  width: string;
 };
 
 type GoogleIdentityWindow = {
@@ -36,9 +36,11 @@ function createNonce() {
 
 export function GoogleSignInButton({
   disabled = false,
+  text = "continue_with",
   onCredential,
 }: {
   disabled?: boolean;
+  text?: "continue_with" | "signup_with";
   onCredential: (credential: string, nonce: string) => void;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -81,10 +83,10 @@ export function GoogleSignInButton({
         theme: "outline",
         size: "large",
         type: "standard",
-        text: "continue_with",
+        text,
         shape: "pill",
         logo_alignment: "left",
-        width: Math.min(400, Math.max(220, Math.floor(containerRef.current.getBoundingClientRect().width))),
+        width: String(Math.min(400, Math.max(220, Math.floor(containerRef.current.getBoundingClientRect().width)))),
       });
     };
 
@@ -120,7 +122,7 @@ export function GoogleSignInButton({
     return () => {
       disposed = true;
     };
-  }, [clientId]);
+  }, [clientId, text]);
 
   return (
     <div>

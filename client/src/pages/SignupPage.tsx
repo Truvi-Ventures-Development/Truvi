@@ -9,6 +9,7 @@ import { dashboardPath } from "@/lib/rolePaths";
 import { Input, PasswordInput } from "@/components/ui/primitives";
 import { OtpStep } from "@/components/auth/OtpStep";
 import { AuthCard } from "@/components/auth/AuthShell";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { VoiceGuideButton } from "@/components/VoiceGuideButton";
 import { User, Handshake, Building2, Loader2, ArrowRight, ChevronDown, Search, Mail, Phone, Lock, Gift } from "lucide-react";
 import { COUNTRY_CODES } from "@/lib/countryCodes";
@@ -171,7 +172,7 @@ export default function SignupPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const { signup, user, isAuthenticated } = useAuth();
+  const { signup, googleLogin, user, isAuthenticated } = useAuth();
   const authReturn = location.state as { returnTo?: string; siteVisitDraft?: unknown } | null;
   const presentationReturnTo =
     authReturn?.returnTo && /^\/inventory\/[^/]+\/presentation$/.test(authReturn.returnTo)
@@ -188,6 +189,8 @@ export default function SignupPage() {
     }
   }
   const [serverError, setServerError] = useState<string | null>(null);
+  const [googleError, setGoogleError] = useState<string | null>(null);
+  const [googleLoading, setGoogleLoading] = useState(false);
   // Two-step flow kept on this page: "form" collects details, "otp" verifies
   // the emailed + texted codes inline (no bounce to a separate screen).
   const [step, setStep] = useState<"form" | "otp">("form");
@@ -246,6 +249,28 @@ export default function SignupPage() {
     }
   }
 
+  async function onGoogleCredential(credential: string, nonce: string) {
+    setGoogleError(null);
+    setGoogleLoading(true);
+    try {
+      navigateAfterAuth(await googleLogin(credential, nonce));
+    } catch (err: any) {
+      const data = err?.response?.data;
+      if (data?.needsVerification) {
+        setInitialDelivery({
+          emailSent: typeof data.emailSent === "boolean" ? data.emailSent : undefined,
+          smsSent: typeof data.smsSent === "boolean" ? data.smsSent : undefined,
+        });
+        setPending({ email: data.email, phone: data.phone });
+        setStep("otp");
+        return;
+      }
+      setGoogleError(data?.error || "Google sign-in failed. Please try again or create an account below.");
+    } finally {
+      setGoogleLoading(false);
+    }
+  }
+
 
   return (
     <main className="relative flex min-h-[calc(100dvh-5rem)] items-center justify-center px-4 pt-2 [padding-bottom:calc(5rem+env(safe-area-inset-bottom))] sm:pb-4">
@@ -278,6 +303,17 @@ export default function SignupPage() {
             <p className="mx-auto mt-0.5 max-w-[22rem] text-center text-[11px] text-muted-foreground">
               We&apos;ll send 6-digit codes to your email and phone to verify your account.
             </p>
+            </div>
+
+            <div className="mt-3 space-y-2 sm:col-span-2">
+              <p className="text-center text-xs text-muted-foreground">Already have a Truvi account?</p>
+              <GoogleSignInButton disabled={isSubmitting || googleLoading} onCredential={onGoogleCredential} />
+              {googleError && <p role="status" className="text-center text-xs leading-relaxed text-red-300">{googleError}</p>}
+              <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+                <span className="h-px flex-1 bg-border" />
+                <span>or create an account with email</span>
+                <span className="h-px flex-1 bg-border" />
+              </div>
             </div>
 
             {/* Premium role selector — sliding highlight, icon over label */}
@@ -377,7 +413,7 @@ export default function SignupPage() {
                 )}
                 <button
                   type="submit"
-                  disabled={isSubmitting}
+                  disabled={isSubmitting || googleLoading}
                   className="group relative mt-1 flex w-full items-center justify-center gap-2 overflow-hidden rounded-full bg-gradient-to-r from-[var(--trust)] via-[#3b82f6] to-[#2563eb] py-2.5 text-sm sm:col-span-2 font-semibold text-white shadow-[0_12px_32px_-8px_rgba(59,130,246,0.7)] transition-all hover:shadow-[0_16px_40px_-6px_rgba(59,130,246,0.9)] active:scale-[0.99] disabled:opacity-60"
                 >
                   <span aria-hidden className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/30 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-full" />

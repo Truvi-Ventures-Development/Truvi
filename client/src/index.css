@@ -1085,31 +1085,74 @@ textarea::placeholder {
   -webkit-text-fill-color: #0369a1 !important;
 }
 
-/* Google Identity Services renders its button inside an iframe. Keep the host
-   and iframe at the provider's normal button height so global responsive
-   layout rules cannot stretch the logo into a page-sized graphic. */
+/* Google first renders an inline button before its personalized iframe loads.
+   Keep the inline logo and text at button scale without clipping the control. */
 .google-sign-in-control {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
   max-width: 400px;
-  height: 44px;
   min-height: 44px;
   margin-inline: auto;
-  overflow: hidden;
   border-radius: 9999px;
 }
 
-.google-sign-in-control > div,
-.google-sign-in-control > iframe,
+.google-sign-in-control > div {
+  width: 100% !important;
+  max-width: 400px !important;
+}
+
+.google-sign-in-control [role="button"],
+.google-sign-in-control button {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 8px !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+  min-height: 44px !important;
+  padding: 0 16px !important;
+  border: 1px solid #dadce0 !important;
+  border-radius: 9999px !important;
+  background: #fff !important;
+  color: #3c4043 !important;
+  font: 500 14px/20px Arial, sans-serif !important;
+  white-space: nowrap;
+}
+
+.google-sign-in-control svg {
+  display: block !important;
+  width: 18px !important;
+  height: 18px !important;
+  max-width: 18px !important;
+  min-width: 18px !important;
+  max-height: 18px !important;
+  min-height: 18px !important;
+  flex: 0 0 18px !important;
+}
+
 .google-sign-in-control iframe {
   display: block;
   width: 100% !important;
   max-width: 400px !important;
   height: 44px !important;
-  max-height: 44px !important;
   border: 0;
+}
+
+.google-sign-in-control [role="button"] span,
+.google-sign-in-control button span {
+  color: #3c4043 !important;
+  font: 500 14px/20px Arial, sans-serif !important;
+}
+
+.google-sign-in-control img {
+  display: block;
+  width: 18px !important;
+  height: 18px !important;
+  max-width: 18px !important;
+  max-height: 18px !important;
+  flex: 0 0 18px !important;
 }
 
 :root[data-theme="light"] .welcome-gate-card {
