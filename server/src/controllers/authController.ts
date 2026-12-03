@@ -238,8 +238,10 @@ export const googleLogin = async (req: Request, res: Response) => {
   const [user] = await getDb().select().from(users).where(eq(users.email, email)).limit(1);
   if (!user) {
     return res.status(404).json({
-      error: "No Truvi account is linked to this Google email. Create an account first, then use Google sign-in.",
+      error: "No Truvi account is linked to this Google email yet.",
       code: "GOOGLE_ACCOUNT_NOT_FOUND",
+      email,
+      name: identity.name ?? null,
     });
   }
   if (user.disabled) {
@@ -266,6 +268,39 @@ export const googleLogin = async (req: Request, res: Response) => {
   }
 
   return res.json(issueSession(res, user));
+};
+
+export const googleSignup = async (req: Request, res: Response) => {
+  const clientId = getEnv().googleClientId;
+  if (!clientId) {
+    return res.status(503).json({ error: "Google sign-in is not configured on this server." });
+  }
+
+  const credential = typeof req.body?.credential === "string" ? req.body.credential.trim() : "";
+  const nonce = typeof req.body?.nonce === "string" ? req.body.nonce.trim() : "";
+  if (!credential || credential.length > 16_384 || !/^[a-f0-9]{64}$/i.test(nonce)) {
+    return res.status(400).json({ error: "A valid Google sign-in credential is required." });
+  }
+
+  let identity: Awaited<ReturnType<typeof verifyGoogleIdToken>>;
+  try {
+    identity = await verifyGoogleIdToken(credential, clientId, nonce);
+  } catch (error) {
+    if (error instanceof GoogleSigningKeysUnavailable) {
+      return res.status(503).json({ error: "Google sign-in is temporarily unavailable. Please try again." });
+    }
+    return res.status(401).json({ error: "Google could not verify this sign-in. Please try again." });
+  }
+
+  // The verified Google email is authoritative. Keep the user's chosen name,
+  // password, role, phone and consent in the existing pending-signup/OTP flow.
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  req.body = {
+    ...body,
+    email: identity.email.toLowerCase().trim(),
+    name: typeof body.name === "string" && body.name.trim() ? body.name : identity.name ?? "",
+  };
+  return signup(req, res);
 };
 
 export const verifyAccount = async (req: Request, res: Response) => {

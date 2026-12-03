@@ -69,6 +69,11 @@ router.post("/login", ...loginLimiter, authController.login);
 // then issue the same session used by password sign-in.
 router.post("/google", ...loginLimiter, authController.googleLogin);
 
+// Public: verify a Google identity, then start the regular email + phone OTP
+// signup flow. The Google email is verified again on the server and is the
+// unique account email; a password is still required for password sign-in.
+router.post("/google/signup", ...otpSendLimiter, authController.googleSignup);
+
 // Public: confirm BOTH the emailed and texted OTPs, mark the account verified
 // and log in.
 router.post("/verify-account", ...otpVerifyLimiter, authController.verifyAccount);

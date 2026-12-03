@@ -103,6 +103,23 @@ export default function LoginPage() {
       navigateAfterAuth(loggedIn);
     } catch (err: any) {
       const data = err?.response?.data;
+      if (data?.code === "GOOGLE_ACCOUNT_NOT_FOUND" && typeof data.email === "string" && !isAmbassador) {
+        const signupPath = roleParam
+          ? `/signup?role=${encodeURIComponent(roleParam)}`
+          : "/signup";
+        navigate(signupPath, {
+          state: {
+            ...(authReturn ?? {}),
+            googleSignup: {
+              credential,
+              nonce,
+              email: data.email,
+              ...(typeof data.name === "string" ? { name: data.name } : {}),
+            },
+          },
+        });
+        return;
+      }
       if (data?.needsVerification) {
         setOtpPhase({
           email: data.email,

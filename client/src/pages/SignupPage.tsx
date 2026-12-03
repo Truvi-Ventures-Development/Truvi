@@ -172,8 +172,12 @@ export default function SignupPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
-  const { signup, googleLogin, user, isAuthenticated } = useAuth();
-  const authReturn = location.state as { returnTo?: string; siteVisitDraft?: unknown } | null;
+  const { signup, googleLogin, googleSignup: createGoogleAccount, user, isAuthenticated } = useAuth();
+  const authReturn = location.state as {
+    returnTo?: string;
+    siteVisitDraft?: unknown;
+    googleSignup?: { credential: string; nonce: string; email: string; name?: string };
+  } | null;
   const presentationReturnTo =
     authReturn?.returnTo && /^\/inventory\/[^/]+\/presentation$/.test(authReturn.returnTo)
       ? authReturn.returnTo
@@ -191,6 +195,15 @@ export default function SignupPage() {
   const [serverError, setServerError] = useState<string | null>(null);
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleSignupIdentity, setGoogleSignupIdentity] = useState<{
+    credential: string;
+    nonce: string;
+    email: string;
+    name?: string;
+  } | null>(() => {
+    const incoming = authReturn?.googleSignup;
+    return incoming?.credential && incoming.nonce && incoming.email ? incoming : null;
+  });
   // Two-step flow kept on this page: "form" collects details, "otp" verifies
   // the emailed + texted codes inline (no bounce to a separate screen).
   const [step, setStep] = useState<"form" | "otp">("form");
@@ -217,6 +230,22 @@ export default function SignupPage() {
     defaultValues: { role: initialRole, countryCode: "+91", referralCode: searchParams.get("ref") ?? "", acceptTerms: false, acknowledgePrivacyNotice: false, marketingOptIn: false },
   });
 
+  useEffect(() => {
+    if (!googleSignupIdentity) return;
+    setValue("email", googleSignupIdentity.email, { shouldDirty: true, shouldValidate: true });
+    if (googleSignupIdentity.name?.trim()) {
+      setValue("name", googleSignupIdentity.name.trim(), { shouldDirty: true, shouldValidate: true });
+    }
+
+    // The ID token is needed only for the signup request. Remove it from the
+    // browser's history state after copying it into in-memory component state.
+    if (authReturn?.googleSignup) {
+      const safeState = { ...authReturn };
+      delete safeState.googleSignup;
+      navigate(`${location.pathname}${location.search}`, { replace: true, state: safeState });
+    }
+  }, [googleSignupIdentity, setValue, authReturn, navigate, location.pathname, location.search]);
+
   const role = watch("role");
   const countryCode = watch("countryCode");
 
@@ -236,13 +265,26 @@ export default function SignupPage() {
     const national = (data.phone || "").replace(/\D/g, "");
     const phoneToSend = data.countryCode === "+91" ? national : `${data.countryCode}${national}`;
     try {
-      const delivery = await signup({ ...data, phone: phoneToSend, termsVersion: POLICY_VERSIONS.TERMS_OF_SERVICE, privacyNoticeVersion: POLICY_VERSIONS.PRIVACY_NOTICE });
+      const signupPayload = {
+        ...data,
+        phone: phoneToSend,
+        termsVersion: POLICY_VERSIONS.TERMS_OF_SERVICE,
+        privacyNoticeVersion: POLICY_VERSIONS.PRIVACY_NOTICE,
+      };
+      const delivery = googleSignupIdentity
+        ? await createGoogleAccount({
+            ...signupPayload,
+            credential: googleSignupIdentity.credential,
+            nonce: googleSignupIdentity.nonce,
+          })
+        : await signup(signupPayload);
       setInitialDelivery({
         emailSent: typeof delivery?.emailSent === "boolean" ? delivery.emailSent : undefined,
         smsSent: typeof delivery?.smsSent === "boolean" ? delivery.smsSent : undefined,
       });
       // Account created — verify the email + phone OTPs inline on this page.
-      setPending({ email: data.email, phone: phoneToSend });
+      setPending({ email: googleSignupIdentity?.email ?? data.email, phone: phoneToSend });
+      setGoogleSignupIdentity(null);
       setStep("otp");
     } catch (err: any) {
       setServerError(err?.response?.data?.error || "Something went wrong");
@@ -263,6 +305,21 @@ export default function SignupPage() {
         });
         setPending({ email: data.email, phone: data.phone });
         setStep("otp");
+        return;
+      }
+      if (data?.code === "GOOGLE_ACCOUNT_NOT_FOUND" && typeof data.email === "string") {
+        const email = data.email.toLowerCase().trim();
+        setGoogleSignupIdentity({
+          credential,
+          nonce,
+          email,
+          ...(typeof data.name === "string" ? { name: data.name } : {}),
+        });
+        setValue("email", email, { shouldDirty: true, shouldValidate: true });
+        if (typeof data.name === "string" && data.name.trim()) {
+          setValue("name", data.name.trim(), { shouldDirty: true, shouldValidate: true });
+        }
+        setServerError(null);
         return;
       }
       setGoogleError(data?.error || "Google sign-in failed. Please try again or create an account below.");
@@ -306,9 +363,14 @@ export default function SignupPage() {
             </div>
 
             <div className="mt-3 space-y-2 sm:col-span-2">
-              <p className="text-center text-xs text-muted-foreground">Already have a Truvi account?</p>
+              <p className="text-center text-xs text-muted-foreground">Continue with Google or create an account using email and password.</p>
               <GoogleSignInButton disabled={isSubmitting || googleLoading} onCredential={onGoogleCredential} />
               {googleError && <p role="status" className="text-center text-xs leading-relaxed text-red-300">{googleError}</p>}
+              {googleSignupIdentity && (
+                <p role="status" className="rounded-lg border border-emerald-400/20 bg-emerald-950/30 px-3 py-2 text-center text-xs leading-relaxed text-emerald-200">
+                  Google verified {googleSignupIdentity.email}. Add your phone and password below; we&apos;ll send verification codes to your email and phone.
+                </p>
+              )}
               <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
                 <span className="h-px flex-1 bg-border" />
                 <span>or create an account with email</span>
@@ -346,7 +408,7 @@ export default function SignupPage() {
                   <Input {...register("name")} required aria-invalid={Boolean(errors.name)} placeholder="e.g. Priya Sharma" className={FIELD_INPUT} />
                 </Field>
                 <Field icon={<Mail size={16} />} label="Email" error={errors.email?.message}>
-                  <Input type="email" {...register("email")} required aria-invalid={Boolean(errors.email)} placeholder="you@example.com" className={FIELD_INPUT} />
+                  <Input type="email" {...register("email")} required readOnly={Boolean(googleSignupIdentity)} aria-invalid={Boolean(errors.email)} placeholder="you@example.com" className={FIELD_INPUT} />
                 </Field>
                 <Field
                   icon={<Phone size={16} />}
