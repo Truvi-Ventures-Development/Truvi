@@ -84,7 +84,7 @@ export function GoogleSignInButton({
         text: "continue_with",
         shape: "pill",
         logo_alignment: "left",
-        width: Math.max(220, Math.floor(containerRef.current.getBoundingClientRect().width)),
+        width: Math.min(400, Math.max(220, Math.floor(containerRef.current.getBoundingClientRect().width))),
       });
     };
 
@@ -128,7 +128,7 @@ export function GoogleSignInButton({
         ref={containerRef}
         aria-label="Continue with Google"
         aria-disabled={disabled}
-        className={`min-h-10 w-full overflow-hidden rounded-full ${disabled ? "pointer-events-none opacity-60" : ""}`}
+        className={`google-sign-in-control ${disabled ? "pointer-events-none opacity-60" : ""}`}
       />
       {error && <p role="status" className="mt-2 text-center text-xs leading-relaxed text-muted-foreground">{error}</p>}
     </div>

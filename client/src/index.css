@@ -1085,6 +1085,33 @@ textarea::placeholder {
   -webkit-text-fill-color: #0369a1 !important;
 }
 
+/* Google Identity Services renders its button inside an iframe. Keep the host
+   and iframe at the provider's normal button height so global responsive
+   layout rules cannot stretch the logo into a page-sized graphic. */
+.google-sign-in-control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 400px;
+  height: 44px;
+  min-height: 44px;
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: 9999px;
+}
+
+.google-sign-in-control > div,
+.google-sign-in-control > iframe,
+.google-sign-in-control iframe {
+  display: block;
+  width: 100% !important;
+  max-width: 400px !important;
+  height: 44px !important;
+  max-height: 44px !important;
+  border: 0;
+}
+
 :root[data-theme="light"] .welcome-gate-card {
   color: #263449;
   background-color: rgba(255, 255, 255, .98) !important;
