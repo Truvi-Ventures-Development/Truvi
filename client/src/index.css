@@ -1088,13 +1088,13 @@ textarea::placeholder {
 /* Google first renders an inline button before its personalized iframe loads.
    Keep the inline logo and text at button scale without clipping the control. */
 .google-sign-in-control {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
   width: 100%;
   max-width: 400px;
+  height: 44px;
   min-height: 44px;
   margin-inline: auto;
+  overflow: hidden;
   border-radius: 9999px;
 }
 
