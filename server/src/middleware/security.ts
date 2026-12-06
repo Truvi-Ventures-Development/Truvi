@@ -64,7 +64,10 @@ export const securityHeaders = (req: import("express").Request, res: import("exp
       "https://accounts.google.com/gsi/client",
     ],
     scriptSrcAttr: ["'none'"],
-    styleSrc: ["'self'", "https://accounts.google.com/gsi/style"],
+    // GIS injects a temporary inline DOM button while its account-aware iframe
+    // loads. Permit those inline styles, otherwise the fallback logo/text can
+    // render at its raw SVG size under production CSP.
+    styleSrc: ["'self'", "'unsafe-inline'", "https://accounts.google.com/gsi/style"],
     styleSrcAttr: ["'unsafe-inline'"],
     imgSrc: [
       "'self'", "data:", "blob:", ...apiOrigins, ...mediaOrigins,

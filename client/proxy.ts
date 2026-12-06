@@ -90,7 +90,10 @@ function pageContentSecurityPolicy(requestUrl: string): string {
     "form-action 'self'",
     "script-src 'self' https://checkout.razorpay.com https://maps.googleapis.com https://maps.gstatic.com https://accounts.google.com/gsi/client",
     "script-src-attr 'none'",
-    "style-src 'self' https://accounts.google.com/gsi/style",
+    // GIS injects a temporary inline DOM button while its account-aware iframe
+    // loads. Permit those inline styles, otherwise the fallback logo/text can
+    // render at its raw SVG size under production CSP.
+    "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
     "style-src-attr 'unsafe-inline'",
     "img-src " + imageSources.join(" "),
     "font-src 'self' data:",

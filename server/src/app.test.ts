@@ -47,6 +47,10 @@ describe("createApp production hosting", () => {
     const signupResponse = await fetch(`http://127.0.0.1:${address.port}/signup`);
     expect(loginResponse.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups");
     expect(signupResponse.headers.get("cross-origin-opener-policy")).toBe("same-origin-allow-popups");
+    const loginCsp = loginResponse.headers.get("content-security-policy") ?? "";
+    expect(loginCsp).toContain("style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style");
+    expect(loginCsp).toContain("script-src-attr 'none'");
+    expect(loginCsp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
 
     const missingAssetResponse = await fetch(
       `http://127.0.0.1:${address.port}/assets/__truvi_missing_chunk__.js`,
