@@ -22,8 +22,10 @@ import {
   Phone,
   Play,
   Pause,
+  Pencil,
   Plus,
   RefreshCw,
+  Save,
   Search,
   Settings,
   ShieldCheck,
@@ -161,6 +163,7 @@ type Summary = {
     total: number;
     new: number;
     projectInterests: number;
+    unassigned: number;
     broaderRequirements: number;
     followUpsDue: number;
     siteVisitsScheduled?: number;
@@ -362,6 +365,10 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
   const [loadingMappings, setLoadingMappings] = useState(false);
   const [mappingForm, setMappingForm] = useState({ formId: "", formName: "", campaignName: "", adName: "", projectId: "" });
   const [savingMapping, setSavingMapping] = useState(false);
+  const [editingMappingId, setEditingMappingId] = useState<string | null>(null);
+  const [mappingEditForm, setMappingEditForm] = useState({ campaignName: "", adName: "", projectId: "" });
+  const [savingMappingEdit, setSavingMappingEdit] = useState(false);
+  const [reattributingLeads, setReattributingLeads] = useState(false);
   const [syncingId, setSyncingId] = useState<string | null>(null);
 
   // Meta Leads CSV Import State
@@ -703,6 +710,51 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
     }
   }
 
+  function startEditingMapping(mapping: MetaMapping) {
+    setEditingMappingId(mapping._id);
+    setMappingEditForm({
+      campaignName: mapping.campaignName ?? "",
+      adName: mapping.adName ?? "",
+      projectId: mapping.projectId,
+    });
+  }
+
+  async function saveMappingEdits(id: string) {
+    if (!mappingEditForm.projectId) {
+      toast.error("Select a project for this Meta mapping.");
+      return;
+    }
+    setSavingMappingEdit(true);
+    try {
+      await api.patch(`/buyer-crm/admin/meta-mappings/${id}`, {
+        campaignName: mappingEditForm.campaignName.trim() || null,
+        adName: mappingEditForm.adName.trim() || null,
+        projectId: mappingEditForm.projectId,
+      });
+      setEditingMappingId(null);
+      toast.success("Campaign and project mapping updated.");
+      await loadMappings();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || "Could not update the Meta mapping.");
+    } finally {
+      setSavingMappingEdit(false);
+    }
+  }
+
+  async function reattributeUnassignedLeads() {
+    setReattributingLeads(true);
+    try {
+      const response = await api.post("/buyer-crm/admin/reattribute-unassigned");
+      const { assigned = 0, remaining = 0 } = response.data;
+      toast.success(`Linked ${assigned} leads to clear project matches. ${remaining} still need a project match.`);
+      await Promise.all([loadLeads(), loadSetup()]);
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || "Could not match unassigned Meta leads.");
+    } finally {
+      setReattributingLeads(false);
+    }
+  }
+
   async function deleteMapping(id: string) {
     if (!window.confirm("Remove this Meta form mapping?")) return;
     try {
@@ -745,9 +797,9 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
       const res = await api.post("/buyer-crm/admin/import-leads-csv", formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      const { inserted, duplicates, totalRows } = res.data;
+      const { inserted, duplicates, totalRows, attributed = 0, unassigned = 0 } = res.data;
       toast.success(
-        `CSV import complete! Added ${inserted} leads (${duplicates} duplicates identified out of ${totalRows} rows).`
+        `CSV import complete! Added ${inserted} leads; ${attributed} linked to projects and ${unassigned} left unassigned (${duplicates} duplicates out of ${totalRows} rows).`
       );
       setCsvFile(null);
       setShowCsvImport(false);
@@ -1063,6 +1115,29 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
           >
             Broader Requirements ({summary?.leads.broaderRequirements ?? 0})
           </button>
+          {isAdmin && (
+            <>
+              <button
+                onClick={() => setProjectId("UNASSIGNED")}
+                className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
+                  projectId === "UNASSIGNED"
+                    ? "bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20"
+                    : "border border-amber-500/20 bg-amber-500/[0.04] text-amber-200 hover:bg-amber-500/10"
+                }`}
+              >
+                Unassigned Leads ({summary?.leads.unassigned ?? 0})
+              </button>
+              <button
+                onClick={() => void reattributeUnassignedLeads()}
+                disabled={reattributingLeads || !(summary?.leads.unassigned ?? 0)}
+                title="Only links leads with an exact Meta mapping or a unique approved-project match."
+                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/20 bg-emerald-500/[0.04] px-3 py-1.5 text-xs font-medium text-emerald-200 transition hover:bg-emerald-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {reattributingLeads ? <Loader2 size={12} className="animate-spin" /> : <RefreshCw size={12} />}
+                {reattributingLeads ? "Matching…" : "Match clear projects"}
+              </button>
+            </>
+          )}
         </div>
       </section>
 
@@ -1858,7 +1933,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                   </select>
                 </label>
                 <label className="text-xs text-muted-foreground">
-                  Campaign Name (optional)
+                  Campaign Name (recommended for CSV attribution)
                   <input
                     value={mappingForm.campaignName}
                     onChange={(e) => setMappingForm((s) => ({ ...s, campaignName: e.target.value }))}
@@ -1914,15 +1989,50 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                             <code className="text-[10px] text-muted-foreground">{m.formId}</code>
                           </td>
                           <td className="p-2.5">
-                            <span className="rounded-md border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300">
-                              {m.project?.name ?? "Linked Project"}
-                            </span>
-                            <p className="text-[10px] text-muted-foreground mt-0.5">{m.project?.city}</p>
+                            {editingMappingId === m._id ? (
+                              <select
+                                aria-label={`Project for ${m.formName || m.formId}`}
+                                value={mappingEditForm.projectId}
+                                onChange={(e) => setMappingEditForm((s) => ({ ...s, projectId: e.target.value }))}
+                                className={`${fieldClass} min-w-44 px-2 py-1 text-xs`}
+                              >
+                                <option value="">Select project</option>
+                                {projects.map((p) => <option key={p._id} value={p._id}>{p.name}</option>)}
+                              </select>
+                            ) : (
+                              <>
+                                <span className="rounded-md border border-sky-500/20 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300">
+                                  {m.project?.name ?? "Linked Project"}
+                                </span>
+                                <p className="text-[10px] text-muted-foreground mt-0.5">{m.project?.city}</p>
+                              </>
+                            )}
                           </td>
                           <td className="p-2.5 text-muted-foreground">
-                            {m.campaignName && <p>Campaign: {m.campaignName}</p>}
-                            {m.adName && <p>Ad: {m.adName}</p>}
-                            {!m.campaignName && !m.adName && <span>—</span>}
+                            {editingMappingId === m._id ? (
+                              <div className="min-w-48 space-y-1.5">
+                                <input
+                                  aria-label={`Campaign name for ${m.formName || m.formId}`}
+                                  value={mappingEditForm.campaignName}
+                                  onChange={(e) => setMappingEditForm((s) => ({ ...s, campaignName: e.target.value }))}
+                                  className={`${fieldClass} px-2 py-1 text-xs`}
+                                  placeholder="Exact Meta campaign name"
+                                />
+                                <input
+                                  aria-label={`Ad name for ${m.formName || m.formId}`}
+                                  value={mappingEditForm.adName}
+                                  onChange={(e) => setMappingEditForm((s) => ({ ...s, adName: e.target.value }))}
+                                  className={`${fieldClass} px-2 py-1 text-xs`}
+                                  placeholder="Exact Meta ad name (optional)"
+                                />
+                              </div>
+                            ) : (
+                              <>
+                                {m.campaignName && <p>Campaign: {m.campaignName}</p>}
+                                {m.adName && <p>Ad: {m.adName}</p>}
+                                {!m.campaignName && !m.adName && <span>—</span>}
+                              </>
+                            )}
                           </td>
                           <td className="p-2.5">
                             <button
@@ -1936,6 +2046,33 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                           </td>
                           <td className="p-2.5">
                             <div className="flex items-center gap-2">
+                              {editingMappingId === m._id ? (
+                                <>
+                                  <button
+                                    onClick={() => void saveMappingEdits(m._id)}
+                                    disabled={savingMappingEdit}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-sky-500 disabled:opacity-50"
+                                  >
+                                    {savingMappingEdit ? <Loader2 size={12} className="animate-spin" /> : <Save size={12} />}
+                                    Save
+                                  </button>
+                                  <button
+                                    onClick={() => setEditingMappingId(null)}
+                                    disabled={savingMappingEdit}
+                                    className="rounded-lg border border-white/10 px-2.5 py-1 text-[11px] hover:bg-white/5"
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  onClick={() => startEditingMapping(m)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-2.5 py-1 text-[11px] text-muted-foreground hover:bg-white/5 hover:text-foreground"
+                                  title="Edit campaign or project attribution"
+                                >
+                                  <Pencil size={12} /> Edit
+                                </button>
+                              )}
                               <button
                                 onClick={() => void syncPastLeads(m._id, m.formName || m.formId)}
                                 disabled={syncingId === m._id}
@@ -2048,7 +2185,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                   ))}
                 </select>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  If left unselected, we will use your existing Form ID mappings to attribute leads to the correct site.
+                  If no project is selected, Truvi uses the form ID, an exact campaign/ad mapping, or a unique project name in the campaign. Ambiguous or missing matches appear under Unassigned Leads.
                 </p>
               </div>
 

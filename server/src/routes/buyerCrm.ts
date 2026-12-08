@@ -262,7 +262,12 @@ function listFilters(query: Record<string, unknown>, access: BuyerCrmAccess): { 
     conditions.push(eq(buyerCrmLeads.source, query.source));
   }
   if (typeof query.projectId === "string") {
-    if (query.projectId === "GENERAL") conditions.push(sql`${buyerCrmLeads.projectId} IS NULL`);
+    if (query.projectId === "GENERAL") {
+      conditions.push(sql`${buyerCrmLeads.projectId} IS NULL`);
+      conditions.push(sql`${buyerCrmLeads.requirement} IS NOT NULL AND ${buyerCrmLeads.requirement} <> ''`);
+    } else if (query.projectId === "UNASSIGNED") {
+      conditions.push(sql`${buyerCrmLeads.projectId} IS NULL`);
+    }
     else if (isValidId(query.projectId)) conditions.push(eq(buyerCrmLeads.projectId, query.projectId));
   }
   if (typeof query.campaign === "string" && query.campaign.trim()) {
@@ -322,6 +327,7 @@ router.get("/admin/summary", requireRole("ADMIN", "EMPLOYEE"), async (req: Authe
     total: count(),
     new: sql<number>`count(*) FILTER (WHERE ${buyerCrmLeads.status} = 'NEW')::int`,
     projectInterests: sql<number>`count(*) FILTER (WHERE ${buyerCrmLeads.projectId} IS NOT NULL)::int`,
+    unassigned: sql<number>`count(*) FILTER (WHERE ${buyerCrmLeads.projectId} IS NULL)::int`,
     broaderRequirements: sql<number>`count(*) FILTER (WHERE ${buyerCrmLeads.projectId} IS NULL AND ${buyerCrmLeads.requirement} IS NOT NULL AND ${buyerCrmLeads.requirement} <> '')::int`,
     followUpsDue: sql<number>`count(*) FILTER (WHERE ${buyerCrmLeads.nextFollowUpAt} <= now() AND ${buyerCrmLeads.status} NOT IN ('CONVERTED','LOST'))::int`,
     siteVisitsScheduled: sql<number>`count(*) FILTER (WHERE ${buyerCrmLeads.status} = 'SITE_VISIT_SCHEDULED')::int`,
@@ -1088,6 +1094,78 @@ function normalizeFieldKey(key: string): string {
     .replace(/^_+|_+$/g, "");
 }
 
+type MetaAttributionMapping = Pick<
+  typeof metaAdFormMappings.$inferSelect,
+  "formId" | "adId" | "adName" | "campaignId" | "campaignName" | "projectId"
+>;
+type ApprovedProjectAttribution = Pick<typeof projects.$inferSelect, "_id" | "name">;
+
+const ATTRIBUTION_STOP_WORDS = new Set([
+  "a", "an", "and", "by", "the", "truvi", "lead", "leads", "buyer", "buyers",
+  "campaign", "new", "investment", "investor", "launch", "phase", "estate",
+  "private", "residences", "villas", "townhouses", "commercial", "mall", "enclave",
+  "garden", "township", "plot", "plots", "al",
+]);
+
+function attributionTokens(value: string): string[] {
+  return (value.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().match(/[a-z0-9]+/g) ?? [])
+    .filter((token) => !ATTRIBUTION_STOP_WORDS.has(token) && !/^\d+$/.test(token));
+}
+
+function normalizedMappingName(value: string | null | undefined): string {
+  return (value ?? "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().match(/[a-z0-9]+/g)?.join(" ") ?? "";
+}
+
+function uniqueProjectId(projectIds: string[]): string | null {
+  const unique = Array.from(new Set(projectIds));
+  return unique.length === 1 ? unique[0] : null;
+}
+
+function resolveMappedProjectId(
+  mappings: MetaAttributionMapping[],
+  input: { formId?: string | null; adId?: string | null; campaignId?: string | null; adName?: string | null; campaignName?: string | null },
+): { matched: boolean; projectId: string | null } {
+  const idMatches = mappings.filter((mapping) =>
+    (input.formId && mapping.formId === input.formId) ||
+    (input.adId && mapping.adId === input.adId) ||
+    (input.campaignId && mapping.campaignId === input.campaignId)
+  );
+  if (idMatches.length) {
+    return { matched: true, projectId: uniqueProjectId(idMatches.map((mapping) => mapping.projectId)) };
+  }
+
+  const campaignName = normalizedMappingName(input.campaignName);
+  const adName = normalizedMappingName(input.adName);
+  const nameMatches = mappings.filter((mapping) =>
+    (campaignName && normalizedMappingName(mapping.campaignName) === campaignName) ||
+    (adName && normalizedMappingName(mapping.adName) === adName)
+  );
+  if (nameMatches.length) {
+    return { matched: true, projectId: uniqueProjectId(nameMatches.map((mapping) => mapping.projectId)) };
+  }
+  return { matched: false, projectId: null };
+}
+
+function resolveProjectFromText(value: string, approvedProjects: ApprovedProjectAttribution[]): string | null {
+  const textTokens = new Set(attributionTokens(value));
+  if (!textTokens.size) return null;
+
+  const matches = approvedProjects.filter((project) => {
+    const projectTokens = Array.from(new Set(attributionTokens(project.name)));
+    return projectTokens.length > 0 && projectTokens.every((token) => textTokens.has(token));
+  });
+  return matches.length === 1 ? matches[0]._id : null;
+}
+
+function resolveProjectAnswer(value: string, approvedProjects: ApprovedProjectAttribution[]): string | null {
+  const answer = value.trim();
+  if (!answer) return null;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(answer)) {
+    return approvedProjects.find((project) => project._id === answer)?._id ?? null;
+  }
+  return resolveProjectFromText(answer, approvedProjects);
+}
+
 function fieldsToMap(value: unknown): Map<string, string> {
   const map = new Map<string, string>();
   if (!Array.isArray(value)) return map;
@@ -1132,6 +1210,74 @@ function firstField(fields: Map<string, string>, ...names: string[]): string {
   }
   return "";
 }
+
+function rawRecordToMap(value: unknown): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!value || typeof value !== "object" || Array.isArray(value)) return map;
+  for (const [key, answer] of Object.entries(value)) {
+    const normalizedKey = normalizeFieldKey(key);
+    const text = safeText(answer, 1200);
+    if (normalizedKey && text) map.set(normalizedKey, text);
+  }
+  return map;
+}
+
+router.post("/admin/reattribute-unassigned", requireRole("ADMIN"), async (req: AuthedRequest, res: Response) => {
+  const db = getDb();
+  const [mappings, approvedProjects, unassignedLeads] = await Promise.all([
+    db.select().from(metaAdFormMappings).where(eq(metaAdFormMappings.isActive, true)),
+    db.select({ _id: projects._id, name: projects.name }).from(projects)
+      .where(eq(projects.approvalStatus, "APPROVED")),
+    db.select({
+      _id: buyerCrmLeads._id,
+      formId: buyerCrmLeads.providerFormId,
+      adId: buyerCrmLeads.providerAdId,
+      adName: buyerCrmLeads.providerAdName,
+      campaignId: buyerCrmLeads.providerCampaignId,
+      campaignName: buyerCrmLeads.providerCampaignName,
+      formAnswers: buyerCrmLeads.formAnswers,
+    }).from(buyerCrmLeads).where(and(
+      eq(buyerCrmLeads.source, "META_AD"),
+      sql`${buyerCrmLeads.projectId} IS NULL`,
+    )),
+  ]);
+
+  let assigned = 0;
+  const affectedProjectIds = new Set<string>();
+  for (const lead of unassignedLeads) {
+    const mapped = resolveMappedProjectId(mappings, {
+      formId: lead.formId,
+      adId: lead.adId,
+      campaignId: lead.campaignId,
+      adName: lead.adName,
+      campaignName: lead.campaignName,
+    });
+    const rawProjectAnswer = firstField(rawRecordToMap(lead.formAnswers), "project_id", "project", "project_name", "site", "property_name");
+    const projectId = mapped.matched
+      ? mapped.projectId
+      : resolveProjectAnswer(rawProjectAnswer, approvedProjects) ??
+        resolveProjectFromText(`${lead.campaignName ?? ""} ${lead.adName ?? ""}`, approvedProjects);
+    if (!projectId) continue;
+
+    const [updated] = await db.update(buyerCrmLeads)
+      .set({ projectId, updatedAt: new Date() })
+      .where(and(eq(buyerCrmLeads._id, lead._id), sql`${buyerCrmLeads.projectId} IS NULL`))
+      .returning({ _id: buyerCrmLeads._id });
+    if (!updated) continue;
+    assigned += 1;
+    affectedProjectIds.add(projectId);
+  }
+
+  await logAudit({
+    userId: req.user!.userId,
+    action: "BUYER_CRM_META_LEADS_REATTRIBUTED",
+    resourceType: "buyer_crm_lead",
+    resourceId: "unassigned-meta-leads",
+    metadata: { checked: unassignedLeads.length, assigned, remaining: unassignedLeads.length - assigned },
+  });
+  emitBuyerCrmProjectLeadCountUpdate([...affectedProjectIds]);
+  res.json({ checked: unassignedLeads.length, assigned, remaining: unassignedLeads.length - assigned });
+});
 
 function extractMetaFieldValues(fields: Map<string, string>) {
   const findValue = (...patterns: (string | RegExp)[]): string => {
@@ -1420,9 +1566,18 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
   let inserted = 0;
   let duplicates = 0;
   let skipped = 0;
+  let attributed = 0;
+  let unassigned = 0;
   const affectedProjectIds = new Set<string>();
 
-  const mappings = await db.select().from(metaAdFormMappings).where(eq(metaAdFormMappings.isActive, true));
+  const [mappings, approvedProjects] = await Promise.all([
+    db.select().from(metaAdFormMappings).where(eq(metaAdFormMappings.isActive, true)),
+    db.select({ _id: projects._id, name: projects.name }).from(projects)
+      .where(eq(projects.approvalStatus, "APPROVED")),
+  ]);
+  if (targetProjectId && !approvedProjects.some((project) => project._id === targetProjectId)) {
+    return res.status(400).json({ error: "Selected project was not found or is not approved." });
+  }
 
   for (const row of parsed.data) {
     const fields = new Map<string, string>();
@@ -1443,16 +1598,30 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
     }
 
     const keys = Object.keys(row);
-    const adKey = keys.find((k) => /ad_?name/i.test(k));
-    const campaignKey = keys.find((k) => /campaign_?name/i.test(k));
-    const formIdKey = keys.find((k) => /form_?id/i.test(k));
+    const adKey = keys.find((k) => /ad[\s_-]*name/i.test(k));
+    const adIdKey = keys.find((k) => /ad[\s_-]*id/i.test(k));
+    const campaignKey = keys.find((k) => /campaign[\s_-]*name/i.test(k));
+    const campaignIdKey = keys.find((k) => /campaign[\s_-]*id/i.test(k));
+    const formIdKey = keys.find((k) => /form[\s_-]*id/i.test(k));
     const formId = formIdKey ? String(row[formIdKey] || "").trim() : null;
-
-    let resolvedProjectId = targetProjectId;
-    if (!resolvedProjectId && formId) {
-      const match = mappings.find((m) => m.formId === formId);
-      if (match) resolvedProjectId = match.projectId;
-    }
+    const adId = adIdKey ? String(row[adIdKey] || "").trim() : null;
+    const campaignId = campaignIdKey ? String(row[campaignIdKey] || "").trim() : null;
+    const providerAdName = adKey ? String(row[adKey] || "").trim().slice(0, 250) : null;
+    const providerCampaignName = campaignKey ? String(row[campaignKey] || "").trim().slice(0, 250) : null;
+    const rawProjectAnswer = firstField(fields, "project_id", "project", "project_name", "site", "property_name");
+    const explicitProjectId = resolveProjectAnswer(rawProjectAnswer, approvedProjects);
+    const mappingResolution = resolveMappedProjectId(mappings, {
+      formId,
+      adId,
+      campaignId,
+      adName: providerAdName,
+      campaignName: providerCampaignName,
+    });
+    const resolvedProjectId = targetProjectId || explicitProjectId || (
+      mappingResolution.matched
+        ? mappingResolution.projectId
+        : resolveProjectFromText(`${providerCampaignName ?? ""} ${providerAdName ?? ""}`, approvedProjects)
+    );
     if (resolvedProjectId) affectedProjectIds.add(resolvedProjectId);
 
     const leadIdKey = keys.find((k) => /^id$|lead_?id/i.test(k));
@@ -1467,6 +1636,11 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       _id: buyerCrmLeads._id,
       duplicateCount: buyerCrmLeads.duplicateCount,
       projectId: buyerCrmLeads.projectId,
+      providerFormId: buyerCrmLeads.providerFormId,
+      providerAdId: buyerCrmLeads.providerAdId,
+      providerCampaignId: buyerCrmLeads.providerCampaignId,
+      providerAdName: buyerCrmLeads.providerAdName,
+      providerCampaignName: buyerCrmLeads.providerCampaignName,
       email: buyerCrmLeads.email,
       preferredLocation: buyerCrmLeads.preferredLocation,
       budgetRange: buyerCrmLeads.budgetRange,
@@ -1494,8 +1668,15 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       if (!existing.purchaseTimeline && extracted.siteVisitPreference) updates.purchaseTimeline = extracted.siteVisitPreference;
       if (!existing.requirement && extracted.requirement) updates.requirement = extracted.requirement;
       if (rawAnswers) updates.formAnswers = { ...(existing.formAnswers ?? {}), ...rawAnswers };
+      if (!existing.providerFormId && formId) updates.providerFormId = formId;
+      if (!existing.providerAdId && adId) updates.providerAdId = adId;
+      if (!existing.providerAdName && providerAdName) updates.providerAdName = providerAdName;
+      if (!existing.providerCampaignId && campaignId) updates.providerCampaignId = campaignId;
+      if (!existing.providerCampaignName && providerCampaignName) updates.providerCampaignName = providerCampaignName;
 
       await db.update(buyerCrmLeads).set(updates).where(eq(buyerCrmLeads._id, existing._id));
+      if (existing.projectId || resolvedProjectId) attributed += 1;
+      else unassigned += 1;
       continue;
     }
 
@@ -1516,8 +1697,10 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       formAnswers: rawAnswers,
       providerLeadId: providerLeadId || null,
       providerFormId: formId || null,
-      providerAdName: adKey ? String(row[adKey] || "").slice(0, 250) : null,
-      providerCampaignName: campaignKey ? String(row[campaignKey] || "").slice(0, 250) : null,
+      providerAdId: adId || null,
+      providerAdName,
+      providerCampaignId: campaignId || null,
+      providerCampaignName,
       isDuplicate: false,
       duplicateCount: 1,
       createdAt,
@@ -1525,6 +1708,8 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
     }).onConflictDoNothing();
 
     inserted += 1;
+    if (resolvedProjectId) attributed += 1;
+    else unassigned += 1;
   }
 
   await logAudit({
@@ -1532,11 +1717,11 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
     action: "BUYER_CRM_LEADS_CSV_IMPORTED",
     resourceType: "buyer_crm_lead",
     resourceId: targetProjectId || "all",
-    metadata: { totalRows: parsed.data.length, inserted, duplicates, skipped },
+    metadata: { totalRows: parsed.data.length, inserted, duplicates, skipped, attributed, unassigned },
   });
 
   emitBuyerCrmProjectLeadCountUpdate([...affectedProjectIds]);
-  res.json({ success: true, totalRows: parsed.data.length, inserted, duplicates, skipped });
+  res.json({ success: true, totalRows: parsed.data.length, inserted, duplicates, skipped, attributed, unassigned });
 });
 
 export default router;
@@ -1588,6 +1773,11 @@ export async function metaLeadWebhookHandler(req: Request, res: Response) {
   let captured = 0;
   const affectedProjectIds = new Set<string>();
   try {
+    const [activeMappings, approvedProjects] = await Promise.all([
+      db.select().from(metaAdFormMappings).where(eq(metaAdFormMappings.isActive, true)),
+      db.select({ _id: projects._id, name: projects.name }).from(projects)
+        .where(eq(projects.approvalStatus, "APPROVED")),
+    ]);
     for (const entry of event.entry) {
       for (const change of entry.changes ?? []) {
         if (change.field !== "leadgen") continue;
@@ -1618,48 +1808,19 @@ export async function metaLeadWebhookHandler(req: Request, res: Response) {
         const providerAdsetName = safeText(data.adset_name, 250) || null;
         const providerPageId = safeText(change.value?.page_id ?? entry.id, 160) || null;
 
-        // 1. Site attribution: Check metaAdFormMappings table
-        let projectId: string | null = null;
-        const mappingOrs = [];
-        if (providerFormId) mappingOrs.push(eq(metaAdFormMappings.formId, providerFormId));
-        if (providerAdId) mappingOrs.push(eq(metaAdFormMappings.adId, providerAdId));
-        if (providerCampaignId) mappingOrs.push(eq(metaAdFormMappings.campaignId, providerCampaignId));
-
-        if (mappingOrs.length > 0) {
-          const [mapping] = await db.select({ projectId: metaAdFormMappings.projectId })
-            .from(metaAdFormMappings)
-            .where(and(eq(metaAdFormMappings.isActive, true), or(...mappingOrs)!))
-            .limit(1);
-          if (mapping) projectId = mapping.projectId;
-        }
-
-        // 2. Fallback to form field value (project_id, project_name, etc.)
-        if (!projectId) {
-          const rawAnswer = firstField(fields, "project_id", "project", "project_name", "site", "property_name");
-          const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawAnswer);
-          if (isUuid) {
-            const [p] = await db.select({ _id: projects._id }).from(projects).where(and(eq(projects._id, rawAnswer), eq(projects.approvalStatus, "APPROVED"))).limit(1);
-            projectId = p?._id ?? null;
-          } else if (rawAnswer) {
-            const exactProjectName = rawAnswer.replace(/[\\%_]/g, "\\$&");
-            const [p] = await db.select({ _id: projects._id }).from(projects).where(and(eq(projects.approvalStatus, "APPROVED"), ilike(projects.name, `%${exactProjectName}%`))).limit(1);
-            projectId = p?._id ?? null;
-          }
-        }
-
-        // 3. Fallback to scanning ad_name or campaign_name for approved project names
-        if (!projectId) {
-          const textToScan = `${providerCampaignName ?? ""} ${providerAdName ?? ""}`.toLowerCase();
-          if (textToScan.trim()) {
-            const approvedProjects = await db.select({ _id: projects._id, name: projects.name }).from(projects).where(eq(projects.approvalStatus, "APPROVED"));
-            for (const p of approvedProjects) {
-              if (textToScan.includes(p.name.toLowerCase())) {
-                projectId = p._id;
-                break;
-              }
-            }
-          }
-        }
+        // Exact configured campaign/ad rules take precedence, including when Meta IDs are absent.
+        const mappedProject = resolveMappedProjectId(activeMappings, {
+          formId: providerFormId,
+          adId: providerAdId,
+          campaignId: providerCampaignId,
+          adName: providerAdName,
+          campaignName: providerCampaignName,
+        });
+        const rawProjectAnswer = firstField(fields, "project_id", "project", "project_name", "site", "property_name");
+        const projectId = mappedProject.matched
+          ? mappedProject.projectId
+          : resolveProjectAnswer(rawProjectAnswer, approvedProjects) ??
+            resolveProjectFromText(`${providerCampaignName ?? ""} ${providerAdName ?? ""}`, approvedProjects);
 
         if (projectId) affectedProjectIds.add(projectId);
 
