@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { formatCompactINR, formatINR } from "@/lib/utils";
 import { PROJECT_TYPE_LABELS, categoryLabel } from "@/lib/assetCategories";
 import ListingIntelligence from "@/components/ListingIntelligence";
+import ProjectPdfDownloadButton from "@/components/ProjectPdfDownloadButton";
 import type { Project, ProjectAsset } from "@/types";
 import SoldOutBadge from "@/components/SoldOutBadge";
 
@@ -603,6 +604,7 @@ export default function ProjectLandingPage() {
             <div className="mt-7 flex flex-wrap gap-3">
               <a href="#enquire" className="inline-flex items-center gap-2 rounded-full bg-[var(--trust)] px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-[var(--trust)]/20 transition hover:brightness-110"><CalendarClock size={16} /> {project.availabilityStatus === "SOLD_OUT" ? "Ask About This Project" : "Book a Site Visit"}</a>
               <a href={waHi} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-6 py-3.5 text-sm font-semibold text-black transition hover:brightness-105"><MessageCircle size={16} /> WhatsApp Us</a>
+              <ProjectPdfDownloadButton project={project} assets={assets} units={units} unitSummary={unitSummary} className="border-white/30 bg-black/45 text-white hover:bg-black/65" />
             </div>
           </motion.div>
         </div>

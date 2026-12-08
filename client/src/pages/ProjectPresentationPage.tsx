@@ -15,6 +15,7 @@ import { useLocationStore } from "@/store/locationStore";
 import PublicLegalDocs from "@/components/PublicLegalDocs";
 import ListingIntelligence from "@/components/ListingIntelligence";
 import BrochureActions from "@/components/BrochureActions";
+import ProjectPdfDownloadButton from "@/components/ProjectPdfDownloadButton";
 import CallDeveloperButton from "@/components/CallDeveloperButton";
 import ProjectComments from "@/components/ProjectComments";
 import ShareProjectButton from "@/components/ShareProjectButton";
@@ -459,6 +460,7 @@ export default function ProjectPresentationPage() {
           </p>
         )}
         <div className="mt-1 flex flex-wrap items-center gap-2">
+          <ProjectPdfDownloadButton project={project} assets={assets} units={units} unitSummary={unitSummary} />
           <Link
             to={`/inventory/${project._id}/3d`}
             className="inline-flex w-fit items-center gap-2 rounded-full border border-violet-400/30 bg-violet-500/10 px-5 py-2.5 text-sm font-medium text-violet-200 transition-all hover:border-violet-400/60 hover:bg-violet-500/20 hover:shadow-[0_0_24px_rgba(139,92,246,0.2)]"
