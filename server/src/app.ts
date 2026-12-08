@@ -39,7 +39,7 @@ import morgan from "morgan";
 import cookieParser from "cookie-parser";
 import fs from "fs";
 import path from "path";
-import { getEnv } from "./config/env";
+import { getPublicUploadDir } from "./config/uploadPaths";
 
 import authRoutes from "./routes/auth";
 import adminRoutes from "./routes/admin";
@@ -120,10 +120,7 @@ morgan.token("safe-referrer", (req) => redactUrlForLogs((req as import("express"
 
 export function createApp() {
   const app = express();
-  const env = getEnv();
-  const uploadsDir = env.uploadDir
-    ? path.resolve(env.uploadDir)
-    : path.resolve(__dirname, "../../uploads");
+  const uploadsDir = getPublicUploadDir();
   const clientDistDir = path.resolve(__dirname, "../../client/dist");
 
   // Private documents must never sit inside a statically served directory, or

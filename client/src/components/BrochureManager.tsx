@@ -69,7 +69,16 @@ export default function BrochureManager({ projectId, projectName }: { projectId:
       setMeta({ exists: true, ...response.data.brochure, analytics: meta?.analytics });
       toast.success(meta?.exists ? "Brochure replaced." : "Brochure uploaded.");
     } catch (err: any) {
-      toast.error(err?.response?.data?.error || "Upload failed.");
+      const status = err?.response?.status;
+      const message = err?.response?.data?.error;
+      toast.error(
+        message ||
+          (status === 413
+            ? "The VPS rejected this upload. Raise its request limit to 30 MB."
+            : status
+              ? `Upload failed (HTTP ${status}).`
+              : "No response from the server. Check the VPS proxy and try again."),
+      );
     } finally {
       setBusy(false);
       setUploadProgress(null);
