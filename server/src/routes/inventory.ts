@@ -62,7 +62,7 @@ router.get("/", async (_req, res) => {
           .where(
             and(
               inArray(projectAssets.projectId, projectIds),
-              inArray(projectAssets.category, ["GALLERY_IMAGE", "GALLERY_VIDEO"]),
+              inArray(projectAssets.category, ["GALLERY_IMAGE", "GALLERY_VIDEO", "EXTERIOR_IMAGE", "INTERIOR_IMAGE", "VIEW_360"]),
               eq(projectAssets.verified, true),
             ),
           )

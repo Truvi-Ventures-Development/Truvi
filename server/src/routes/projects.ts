@@ -79,7 +79,7 @@ router.get("/", async (req: AuthedRequest, res) => {
         .where(
           and(
             inArray(projectAssets.projectId, projectIds),
-            eq(projectAssets.category, "GALLERY_IMAGE"),
+            inArray(projectAssets.category, ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"]),
             eq(projectAssets.verified, true),
           ),
         )
@@ -523,7 +523,7 @@ async function missingForSubmission(project: IProject): Promise<string[]> {
     db
       .select({ _id: projectAssets._id })
       .from(projectAssets)
-      .where(and(eq(projectAssets.projectId, project._id), eq(projectAssets.category, "GALLERY_IMAGE")))
+      .where(and(eq(projectAssets.projectId, project._id), inArray(projectAssets.category, ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"])))
       .limit(1),
     db.select({ _id: units._id }).from(units).where(eq(units.projectId, project._id)).limit(1),
   ]);

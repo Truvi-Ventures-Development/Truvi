@@ -462,7 +462,7 @@ export default function ProjectLandingPage() {
 
   const heroImages = useMemo(() => assets.filter((a) => IMAGE_MIMES.test(a.mimeType)), [assets]);
   const galleryImages = useMemo(
-    () => assets.filter((a) => IMAGE_MIMES.test(a.mimeType) && (a.category === "GALLERY_IMAGE" || a.category === "RENDER_3D")),
+    () => assets.filter((a) => IMAGE_MIMES.test(a.mimeType) && ["GALLERY_IMAGE", "RENDER_3D", "EXTERIOR_IMAGE", "INTERIOR_IMAGE", "VIEW_360"].includes(a.category)),
     [assets],
   );
   const videos = useMemo(() => assets.filter((a) => VIDEO_MIMES.test(a.mimeType)), [assets]);

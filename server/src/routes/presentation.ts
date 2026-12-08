@@ -272,6 +272,7 @@ router.post(
 
     const extension = path.extname(req.file.originalname).toLowerCase();
     const imageExtensions = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"]);
+    const imageOnlyCategories = new Set(["SKETCH_LAYOUT", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"]);
     const employeeImageExtensions = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif"]);
     if (req.user!.role === "EMPLOYEE" && req.file.size > 12 * 1024 * 1024) {
       fs.unlink(req.file.path, () => {});
@@ -286,9 +287,17 @@ router.post(
       fs.unlink(req.file.path, () => {});
       return res.status(400).json({ error: "Project Layout PDF accepts PDF files only." });
     }
-    if (parsed.data.category === "SKETCH_LAYOUT" && !imageExtensions.has(extension)) {
+    if (imageOnlyCategories.has(parsed.data.category) && (!imageExtensions.has(extension) || !req.file.mimetype.startsWith("image/"))) {
       fs.unlink(req.file.path, () => {});
-      return res.status(400).json({ error: "Project Sketch / Layout Plan accepts image files only." });
+      return res.status(400).json({ error: `${parsed.data.category === "SKETCH_LAYOUT" ? "Project Sketch / Layout Plan" : parsed.data.category === "EXTERIOR_IMAGE" ? "Exterior Photos" : "Interior Photos"} accepts image files only.` });
+    }
+    if (parsed.data.category === "VIEW_360") {
+      const isImage = imageExtensions.has(extension) && req.file.mimetype.startsWith("image/");
+      const isVideo = [".mp4", ".webm", ".mov"].includes(extension) && req.file.mimetype.startsWith("video/");
+      if (!isImage && !isVideo) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ error: "360° Project View accepts images or MP4, WebM, or MOV videos." });
+      }
     }
 
     // Legal documents uploaded by a developer need admin verification before
@@ -326,7 +335,7 @@ router.post(
     // Auto-score gallery photos with AI vision so the best one becomes the cover.
     // Fire-and-forget — never blocks or fails the upload; unscored images just
     // fall back to the resolution heuristic in the cover queries.
-    if (parsed.data.category === "GALLERY_IMAGE" && req.file.mimetype.startsWith("image/")) {
+    if (["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"].includes(parsed.data.category) && req.file.mimetype.startsWith("image/")) {
       const assetId = asset._id;
       const { path: filePath, mimetype } = req.file;
       void scoreImageFile(filePath, mimetype).then(async (score) => {

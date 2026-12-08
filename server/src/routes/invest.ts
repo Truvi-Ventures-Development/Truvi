@@ -20,7 +20,7 @@ async function coversFor(db: ReturnType<typeof getDb>, ids: string[]) {
   const rows = await db
     .select({ projectId: projectAssets.projectId, fileUrl: projectAssets.fileUrl })
     .from(projectAssets)
-    .where(and(inArray(projectAssets.projectId, ids), eq(projectAssets.category, "GALLERY_IMAGE"), eq(projectAssets.verified, true)))
+    .where(and(inArray(projectAssets.projectId, ids), inArray(projectAssets.category, ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"]), eq(projectAssets.verified, true)))
     .orderBy(desc(projectAssets.createdAt));
   for (const r of rows) if (!map.has(String(r.projectId))) map.set(String(r.projectId), r.fileUrl);
   return map;
