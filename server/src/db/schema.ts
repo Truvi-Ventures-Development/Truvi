@@ -129,7 +129,7 @@ export const ASSET_CATEGORIES = [
   "PARKING_LAYOUT", "ELECTRICAL_PLUMBING", "LOCATION_MAP",
   "STRUCTURAL_DESIGN", "CONSTRUCTION_SPEC", "ARCHITECTURE_PRESENTATION",
   "RENDER_3D", "VIEW_360",
-  "GALLERY_IMAGE", "GALLERY_VIDEO",
+  "EXTERIOR_IMAGE", "INTERIOR_IMAGE", "GALLERY_IMAGE", "GALLERY_VIDEO",
   "BROCHURE", "TECHNICAL_DOC", "APPROVAL_DOC", "APPROVAL_CERT",
   "MATERIAL_SPEC", "CAD_FILE", "STRUCTURAL_REPORT", "ENGINEERING_REPORT",
   "PROGRESS_UPDATE",
@@ -1395,7 +1395,7 @@ export const projectAssets = pgTable(
     // start unverified and only appear publicly after an admin verifies them.
     // Non-legal categories default to true.
     verified: boolean("verified").notNull().default(true),
-    // AI-scored visual quality (0–100) for gallery images — drives automatic
+    // AI-scored visual quality (0–100) for listing photos — drives automatic
     // "best cover" selection. Null until scored (or when AI is unavailable).
     aiScore: doublePrecision("ai_score"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),

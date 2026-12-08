@@ -298,7 +298,7 @@ export default function ProjectPresentationPage() {
   // Every photo across all categories, for the hero banner at the top —
   // gallery photos and renders first, plans and document scans after.
   const heroImages = useMemo(() => {
-    const rank = (a: ProjectAsset) => (a.category === "GALLERY_IMAGE" ? 0 : /RENDER|ARCHITECTURE|VIEW_360/.test(a.category) ? 1 : 2);
+    const rank = (a: ProjectAsset) => (["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"].includes(a.category) ? 0 : /RENDER|ARCHITECTURE|VIEW_360/.test(a.category) ? 1 : 2);
     return assets
       .filter((a) => IMAGE_MIMES.test(a.mimeType))
       .map((a, idx) => ({ a, idx }))

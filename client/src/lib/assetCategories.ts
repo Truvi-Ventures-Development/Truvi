@@ -9,39 +9,67 @@ export interface CategoryMeta {
 export interface AssetSection {
   key: string;
   title: string;
+  description: string;
   categories: CategoryMeta[];
 }
 
 export const ASSET_SECTIONS: AssetSection[] = [
   {
-    key: "plans",
-    title: "Plans & Drawings",
+    key: "maps",
+    title: "Maps & Site Plans",
+    description: "Location maps, site plans, and master plans.",
+    categories: [
+      { value: "LOCATION_MAP", label: "Location & Connectivity Map" },
+      { value: "SITE_PLAN", label: "Site Plan" },
+      { value: "MASTER_PLAN", label: "Master Plan" },
+    ],
+  },
+  {
+    key: "diagrams",
+    title: "Diagrams & Layouts",
+    description: "Sketches, floor plans, elevations, and technical layouts.",
     categories: [
       { value: "SKETCH_LAYOUT", label: "Project Sketch / Layout Plan" },
       { value: "PROJECT_LAYOUT_PDF", label: "Project Layout PDF" },
-      { value: "MASTER_PLAN", label: "Master Plan" },
-      { value: "SITE_PLAN", label: "Site Plan" },
       { value: "FLOOR_PLAN", label: "Floor Plan" },
       { value: "ELEVATION", label: "Elevation Drawing" },
       { value: "PARKING_LAYOUT", label: "Parking Layout" },
       { value: "ELECTRICAL_PLUMBING", label: "Electrical & Plumbing Layout" },
-      { value: "LOCATION_MAP", label: "Location & Connectivity Map" },
     ],
   },
   {
+    key: "exterior",
+    title: "Exterior Photos",
+    description: "Building fronts, facades, landscape, amenities, and site progress.",
+    categories: [{ value: "EXTERIOR_IMAGE", label: "Exterior Photo" }],
+  },
+  {
+    key: "interior",
+    title: "Interior Photos",
+    description: "Rooms, finishes, kitchens, bathrooms, and sample interiors.",
+    categories: [{ value: "INTERIOR_IMAGE", label: "Interior Photo" }],
+  },
+  {
+    key: "around-view",
+    title: "360° Walkthrough",
+    description: "Immersive 360° images or walkthrough videos.",
+    categories: [{ value: "VIEW_360", label: "360° Project View" }],
+  },
+  {
     key: "design",
-    title: "Design, Structure & 3D",
+    title: "Design & 3D",
+    description: "Architecture presentations, 3D renders, and design details.",
     categories: [
       { value: "STRUCTURAL_DESIGN", label: "Structural Design Details" },
       { value: "CONSTRUCTION_SPEC", label: "Construction Specification" },
       { value: "ARCHITECTURE_PRESENTATION", label: "Architecture Presentation" },
       { value: "RENDER_3D", label: "3D View / Rendering" },
-      { value: "VIEW_360", label: "360° Project View" },
     ],
   },
   {
     key: "gallery",
-    title: "Project Gallery",
+    title: "General Gallery",
+    description: "Photos and videos that do not belong to a dedicated section.",
     categories: [
       { value: "GALLERY_IMAGE", label: "Gallery Image" },
       { value: "GALLERY_VIDEO", label: "Gallery Video" },
@@ -50,6 +78,7 @@ export const ASSET_SECTIONS: AssetSection[] = [
   {
     key: "documents",
     title: "Documents & Reports",
+    description: "Brochures, approvals, certificates, and technical documents.",
     categories: [
       { value: "BROCHURE", label: "Project Brochure (PDF)" },
       { value: "TECHNICAL_DOC", label: "Technical Document" },
@@ -64,6 +93,7 @@ export const ASSET_SECTIONS: AssetSection[] = [
   {
     key: "progress",
     title: "Construction Progress",
+    description: "Progress photos, reports, and updates for the project.",
     categories: [{ value: "PROGRESS_UPDATE", label: "Construction Progress Update" }],
   },
 ];

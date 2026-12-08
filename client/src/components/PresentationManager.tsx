@@ -5,15 +5,16 @@ import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/primitives";
 import { useAuthStore } from "@/store/authStore";
 import { toast } from "sonner";
-import { Upload, Trash2, FileText, Loader2, ExternalLink, Save, ShieldCheck, Clock, Map as MapIcon } from "lucide-react";
-import { ASSET_SECTIONS, ALL_CATEGORIES, categoryLabel } from "@/lib/assetCategories";
+import { Upload, Trash2, FileText, Loader2, ExternalLink, Save, ShieldCheck, Clock, Map as MapIcon, ChevronDown, Images } from "lucide-react";
+import { ASSET_SECTIONS, categoryLabel, type AssetSection } from "@/lib/assetCategories";
 import { PROJECT_TYPE_OPTIONS } from "@/lib/projectTypes";
 import type { Project, ProjectAsset } from "@/types";
 
 /** Categories treated as legal documents — public only after admin verification. */
 const LEGAL_CATEGORIES = ["APPROVAL_DOC", "APPROVAL_CERT"];
-const MULTI_IMAGE_CATEGORIES = new Set(["GALLERY_IMAGE", "SKETCH_LAYOUT"]);
+const MULTI_IMAGE_CATEGORIES = new Set(["GALLERY_IMAGE", "SKETCH_LAYOUT", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"]);
 const IMAGE_FILE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"]);
+const VIDEO_FILE_EXTENSIONS = new Set([".mp4", ".webm", ".mov"]);
 
 function isImageFile(file: File): boolean {
   return IMAGE_FILE_EXTENSIONS.has(file.name.slice(file.name.lastIndexOf(".")).toLowerCase());
@@ -47,11 +48,182 @@ function uploadErrorMessage(err: any): string {
   return status ? `Upload failed (error ${status}).` : "Upload failed — no response from the server.";
 }
 
+interface AssetUploadSectionProps {
+  section: AssetSection;
+  assetCount: number;
+  isAdmin: boolean;
+  onUpload: (
+    category: string,
+    title: string,
+    files: File[],
+    onProgress: (index: number, percent: number) => void,
+  ) => Promise<File[]>;
+}
+
+function AssetUploadSection({ section, assetCount, isAdmin, onUpload }: AssetUploadSectionProps) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [category, setCategory] = useState(section.categories[0].value);
+  const [title, setTitle] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadPct, setUploadPct] = useState(0);
+  const [uploadIndex, setUploadIndex] = useState(0);
+  const allowsMultipleImages = MULTI_IMAGE_CATEGORIES.has(category);
+  const allowsMultipleMedia = category === "VIEW_360";
+  const isProjectLayoutPdf = category === "PROJECT_LAYOUT_PDF";
+  const isImageOnly = ["SKETCH_LAYOUT", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"].includes(category);
+
+  const accept = isProjectLayoutPdf
+    ? ".pdf,application/pdf"
+    : isImageOnly || allowsMultipleImages
+      ? ".jpg,.jpeg,.png,.webp,.gif,.svg,image/*"
+      : allowsMultipleMedia
+        ? ".jpg,.jpeg,.png,.webp,.gif,.svg,.mp4,.webm,.mov,image/*,video/*"
+        : ".pdf,.jpg,.jpeg,.png,.webp,.gif,.svg,.mp4,.webm,.mov,.ppt,.pptx,.doc,.docx,.xls,.xlsx,.dwg,.dxf,.zip";
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!files.length || uploading) return;
+    setUploading(true);
+    setUploadPct(0);
+    setUploadIndex(0);
+    try {
+      const remaining = await onUpload(category, title, files, (index, percent) => {
+        setUploadIndex(index);
+        setUploadPct(percent);
+      });
+      setFiles(remaining);
+      if (!remaining.length) setTitle("");
+      if (fileRef.current) fileRef.current.value = "";
+    } finally {
+      setUploading(false);
+      setUploadIndex(0);
+    }
+  }
+
+  return (
+    <details className="group rounded-xl border border-white/10 glass">
+      <summary className="flex cursor-pointer list-none items-center gap-3 p-4 [&::-webkit-details-marker]:hidden">
+        <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-blue-500/10 text-blue-300">
+          <Images size={18} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-medium text-white">{section.title}</span>
+          <span className="mt-0.5 block text-xs text-muted-foreground">{section.description}</span>
+        </span>
+        <span className="shrink-0 rounded-full border border-white/10 px-2.5 py-1 text-[11px] text-muted-foreground">
+          {assetCount} {assetCount === 1 ? "file" : "files"}
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-blue-300">
+          <Upload size={13} /> Add files
+        </span>
+        <ChevronDown size={15} className="shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+      </summary>
+
+      <form onSubmit={submit} className="border-t border-white/10 p-4">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div>
+            <Label className="text-foreground/90">Asset type</Label>
+            <select
+              value={category}
+              onChange={(e) => {
+                setCategory(e.target.value);
+                setFiles([]);
+                if (fileRef.current) fileRef.current.value = "";
+              }}
+              className="mt-1 h-9 w-full rounded-lg border border-white/15 bg-card px-3 text-sm text-white outline-none focus:border-blue-500"
+            >
+              {section.categories.map((item) => (
+                <option key={item.value} value={item.value}>{item.label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <Label className="text-foreground/90">Title <span className="text-muted-foreground">(optional)</span></Label>
+            <Input
+              placeholder="Defaults to each file name"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              className="border-white/15 bg-card text-white"
+            />
+          </div>
+          <div>
+            <Label className="text-foreground/90">Files</Label>
+            <label className="mt-1 flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-white/20 px-3 text-sm text-muted-foreground transition-colors hover:border-blue-500/50 hover:text-blue-300">
+              <Upload size={14} className="shrink-0" />
+              <span className="truncate">
+                {files.length > 1 ? `${files.length} files selected` : files[0]?.name ?? "Choose files"}
+              </span>
+              <input
+                ref={fileRef}
+                type="file"
+                multiple={allowsMultipleImages || allowsMultipleMedia}
+                accept={accept}
+                className="sr-only"
+                onChange={(e) => {
+                  const selected = Array.from(e.target.files ?? []);
+                  const oversized = selected.filter((file) => file.size > 50 * 1024 * 1024);
+                  if (oversized.length) {
+                    toast.error(`Each file must be 50 MB or smaller: ${oversized.map((file) => file.name).join(", ")}`);
+                    e.target.value = "";
+                    return;
+                  }
+                  if (isProjectLayoutPdf && selected.some((file) => !file.name.toLowerCase().endsWith(".pdf"))) {
+                    toast.error("Project Layout PDF accepts PDF files only.");
+                    e.target.value = "";
+                    return;
+                  }
+                  if (isImageOnly && selected.some((file) => !isImageFile(file))) {
+                    toast.error("Choose image files for this photo or layout section.");
+                    e.target.value = "";
+                    return;
+                  }
+                  if (allowsMultipleMedia && selected.some((file) => {
+                    const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
+                    return !IMAGE_FILE_EXTENSIONS.has(ext) && !VIDEO_FILE_EXTENSIONS.has(ext);
+                  })) {
+                    toast.error("360° views accept images and MP4, WebM, or MOV videos.");
+                    e.target.value = "";
+                    return;
+                  }
+                  if (allowsMultipleImages && selected.some((file) => !isImageFile(file))) {
+                    toast.error("Choose image files for multi-photo uploads.");
+                    e.target.value = "";
+                    return;
+                  }
+                  setFiles(selected);
+                }}
+              />
+            </label>
+          </div>
+        </div>
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          {allowsMultipleImages
+            ? "Select multiple images together. Each file can be up to 50 MB."
+            : allowsMultipleMedia
+              ? "Upload one or more 360° images or walkthrough videos, up to 50 MB each."
+              : isProjectLayoutPdf
+                ? "PDF only, up to 50 MB."
+                : "One file per upload. Images, PDF, video, office documents, and CAD files are supported up to 50 MB."}
+        </p>
+        {LEGAL_CATEGORIES.includes(category) && !isAdmin && (
+          <p className="mt-1 text-[11px] text-amber-300">
+            Legal documents appear publicly only after a Truvi admin verifies them.
+          </p>
+        )}
+        <Button type="submit" size="sm" className="mt-3" disabled={uploading || !files.length}>
+          {uploading ? (
+            <><Loader2 size={13} className="mr-1.5 animate-spin" />Uploading {files.length > 1 ? `${uploadIndex} of ${files.length}` : "file"}… {uploadPct}%</>
+          ) : files.length > 1 ? `Upload ${files.length} files` : "Upload file"}
+        </Button>
+      </form>
+    </details>
+  );
+}
+
 export default function PresentationManager({ project, onProjectUpdated }: Props) {
   const isAdmin = useAuthStore((s) => s.user?.role) === "ADMIN";
   const [assets, setAssets] = useState<ProjectAsset[]>([]);
-  const [uploading, setUploading] = useState(false);
-  const [uploadPct, setUploadPct] = useState(0);
   const [savingInfo, setSavingInfo] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
@@ -71,16 +243,6 @@ export default function PresentationManager({ project, onProjectUpdated }: Props
       setPlanningId(null);
     }
   }
-  const fileRef = useRef<HTMLInputElement>(null);
-
-  // Upload form
-  const [category, setCategory] = useState(ALL_CATEGORIES[0].value);
-  const [title, setTitle] = useState("");
-  const [files, setFiles] = useState<File[]>([]);
-  const [uploadIndex, setUploadIndex] = useState(0);
-  const allowsMultipleImages = MULTI_IMAGE_CATEGORIES.has(category);
-  const isProjectLayoutPdf = category === "PROJECT_LAYOUT_PDF";
-
   // Info form
   const [projectType, setProjectType] = useState(project.projectType ?? "");
   const [lists, setLists] = useState<Record<ListField, string>>(() => {
@@ -104,61 +266,45 @@ export default function PresentationManager({ project, onProjectUpdated }: Props
       .catch(() => {});
   }, [project._id]);
 
-  async function uploadAsset(e: React.FormEvent) {
-    e.preventDefault();
-    if (!files.length || (category !== "GALLERY_IMAGE" && !title.trim())) return;
-    setUploading(true);
-    setUploadPct(0);
-    setUploadIndex(0);
+  async function uploadSectionAssets(
+    category: string,
+    title: string,
+    files: File[],
+    onProgress: (index: number, percent: number) => void,
+  ): Promise<File[]> {
     const uploaded: ProjectAsset[] = [];
     const failed: { file: File; error: string }[] = [];
     let successMessage = "";
-    try {
-      for (const [index, file] of files.entries()) {
-        setUploadIndex(index + 1);
-        const form = new FormData();
-        const fileTitle = title.trim();
-        const fileBaseName = file.name.replace(/\.[^.]+$/, "");
-        form.append("file", file);
-        form.append("category", category);
-        form.append(
-          "title",
-          files.length > 1 && fileTitle
-            ? `${fileTitle} — ${fileBaseName}`
-            : fileTitle || fileBaseName,
-        );
-        try {
-          const res = await api.post(`/presentation/${project._id}/assets`, form, {
-            headers: { "Content-Type": "multipart/form-data" },
-            onUploadProgress: (ev) => {
-              if (ev.total) {
-                setUploadPct(Math.round(((index + ev.loaded / ev.total) / files.length) * 100));
-              }
-            },
-          });
-          uploaded.push(res.data.asset);
-          successMessage = res.data.message || successMessage;
-        } catch (err: any) {
-          failed.push({ file, error: uploadErrorMessage(err) });
-        }
+    for (const [index, file] of files.entries()) {
+      const form = new FormData();
+      const fileTitle = title.trim();
+      const fileBaseName = file.name.replace(/\.[^.]+$/, "");
+      form.append("file", file);
+      form.append("category", category);
+      form.append("title", files.length > 1 && fileTitle ? `${fileTitle} — ${fileBaseName}` : fileTitle || fileBaseName);
+      try {
+        const res = await api.post(`/presentation/${project._id}/assets`, form, {
+          headers: { "Content-Type": "multipart/form-data" },
+          onUploadProgress: (ev) => {
+            if (ev.total) onProgress(index + 1, Math.round(((index + ev.loaded / ev.total) / files.length) * 100));
+          },
+        });
+        uploaded.push(res.data.asset);
+        successMessage = res.data.message || successMessage;
+      } catch (err: any) {
+        failed.push({ file, error: uploadErrorMessage(err) });
       }
-
-      if (uploaded.length) {
-        setAssets((prev) => [...uploaded.reverse(), ...prev]);
-      }
-      setFiles(failed.map(({ file }) => file));
-      if (fileRef.current) fileRef.current.value = "";
-      if (failed.length) {
-        const details = failed.map(({ file, error }) => `${file.name}: ${error}`).join("; ");
-        toast.error(`Uploaded ${uploaded.length} of ${files.length}. ${details}`);
-      } else {
-        setTitle("");
-        toast.success(uploaded.length === 1 ? successMessage || "Asset uploaded" : `${uploaded.length} images uploaded`);
-      }
-    } finally {
-      setUploading(false);
-      setUploadIndex(0);
+      if (index === files.length - 1) onProgress(index + 1, 100);
     }
+
+    if (uploaded.length) setAssets((prev) => [...uploaded.reverse(), ...prev]);
+    if (failed.length) {
+      const details = failed.map(({ file, error }) => `${file.name}: ${error}`).join("; ");
+      toast.error(`Uploaded ${uploaded.length} of ${files.length}. ${details}`);
+    } else {
+      toast.success(uploaded.length === 1 ? successMessage || "Asset uploaded" : `${uploaded.length} files uploaded`);
+    }
+    return failed.map(({ file }) => file);
   }
 
   async function verifyAsset(asset: ProjectAsset, verified: boolean) {
@@ -305,118 +451,48 @@ export default function PresentationManager({ project, onProjectUpdated }: Props
         </Button>
       </div>
 
-      {/* ── Upload ── */}
-      <form onSubmit={uploadAsset} className="mt-4 rounded-lg border border-white/10 glass p-4">
-        <p className="text-sm font-medium text-white mb-3">Upload Asset</p>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <div>
-            <Label className="text-foreground/90">Category</Label>
-            <select
-              value={category}
-              onChange={(e) => {
-                const nextCategory = e.target.value;
-                setCategory(nextCategory);
-                if (!MULTI_IMAGE_CATEGORIES.has(nextCategory) && files.length > 1) {
-                  setFiles([]);
-                  if (fileRef.current) fileRef.current.value = "";
-                }
-              }}
-              className="mt-1 h-9 w-full rounded-lg border border-white/15 bg-card px-3 text-sm text-white outline-none focus:border-blue-500"
-            >
-              {ASSET_SECTIONS.map((section) => (
-                <optgroup key={section.key} label={section.title}>
-                  {section.categories.map((c) => (
-                    <option key={c.value} value={c.value}>{c.label}</option>
-                  ))}
-                </optgroup>
-              ))}
-            </select>
-          </div>
-          <div>
-            <Label className="text-foreground/90">Title</Label>
-            <Input
-              required={category !== "GALLERY_IMAGE"}
-              placeholder={category === "GALLERY_IMAGE"
-                ? "Optional title or gallery prefix"
-                : isProjectLayoutPdf
-                  ? "e.g. Phase 1 — Project Layout PDF"
-                  : "e.g. Tower A — 3BHK Floor Plan"}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="border-white/15 bg-card text-white"
-            />
-          </div>
-          <div>
-            <Label className="text-foreground/90">File</Label>
-            <label className="mt-1 flex h-9 cursor-pointer items-center gap-2 rounded-lg border border-dashed border-white/20 px-3 text-sm text-muted-foreground hover:border-blue-500/50 hover:text-blue-300 transition-colors">
-              <Upload size={14} className="shrink-0" />
-              <span className="truncate">
-                {files.length > 1 ? `${files.length} ${category === "SKETCH_LAYOUT" ? "images" : "photos"} selected` : files[0]?.name ?? "Choose file"}
-              </span>
-              <input
-                ref={fileRef}
-                type="file"
-                required={category !== "GALLERY_IMAGE"}
-                multiple={allowsMultipleImages}
-                accept={isProjectLayoutPdf
-                  ? ".pdf,application/pdf"
-                  : allowsMultipleImages
-                  ? ".jpg,.jpeg,.png,.webp,.gif,.svg"
-                  : ".pdf,.jpg,.jpeg,.png,.webp,.gif,.svg,.mp4,.webm,.mov,.ppt,.pptx,.doc,.docx,.xls,.xlsx,.dwg,.dxf,.zip"}
-                className="sr-only"
-                onChange={(e) => {
-                  const selected = Array.from(e.target.files ?? []);
-                  const oversized = selected.filter((f) => f.size > 50 * 1024 * 1024);
-                  if (oversized.length) {
-                    toast.error(`Each file must be 50 MB or smaller: ${oversized.map((f) => f.name).join(", ")}`);
-                    e.target.value = "";
-                    return;
-                  }
-                  if (isProjectLayoutPdf && selected.some((file) => !file.name.toLowerCase().endsWith(".pdf"))) {
-                    toast.error("Project Layout PDF accepts PDF files only.");
-                    e.target.value = "";
-                    return;
-                  }
-                  if (allowsMultipleImages && selected.some((file) => !isImageFile(file))) {
-                    toast.error("Choose image files for sketches and layout plans.");
-                    e.target.value = "";
-                    return;
-                  }
-                  setFiles(selected);
-                }}
-              />
-            </label>
-          </div>
+      {/* ── Structured uploads ── */}
+      <div className="mt-5">
+        <div className="mb-3">
+          <h3 className="text-sm font-medium text-white">Project media &amp; documents</h3>
+          <p className="mt-1 text-xs text-muted-foreground">Choose a section to upload files directly into the right part of the listing.</p>
         </div>
-        <p className="mt-2 text-[11px] text-muted-foreground">
-          {allowsMultipleImages
-            ? category === "SKETCH_LAYOUT"
-              ? "Select multiple sketch or layout images together. Each image can be up to 50 MB."
-              : "Select multiple photos to add them to the gallery in one upload. Each image can be up to 50 MB."
-            : category === "PROJECT_LAYOUT_PDF"
-              ? "Upload the project layout as a PDF. Maximum file size: 50 MB."
-            : "Drawings, CAD files (DWG/DXF), PDFs, images, videos, presentations, reports & certificates — up to 50 MB."}
-        </p>
-        {LEGAL_CATEGORIES.includes(category) && !isAdmin && (
-          <p className="mt-1 text-[11px] text-amber-300">
-            Legal documents (approvals, NOCs, RERA certificates) appear publicly only after a Truvi admin verifies them.
-          </p>
-        )}
-        <Button type="submit" size="sm" className="mt-3" disabled={uploading || !files.length || (category !== "GALLERY_IMAGE" && !title.trim())}>
-          {uploading ? (
-            <>
-              <Loader2 size={13} className="animate-spin mr-1.5" />
-              {files.length > 1 ? `Uploading ${uploadIndex} of ${files.length}… ` : "Uploading… "}
-              {uploadPct}%
-            </>
-          ) : files.length > 1 ? `Upload ${files.length} ${category === "SKETCH_LAYOUT" ? "Images" : "Photos"}` : "Upload"}
-        </Button>
-      </form>
+        <div className="space-y-2">
+          {ASSET_SECTIONS.map((section) => (
+            <AssetUploadSection
+              key={section.key}
+              section={section}
+              assetCount={assets.filter((asset) => section.categories.some((item) => item.value === asset.category)).length}
+              isAdmin={isAdmin}
+              onUpload={uploadSectionAssets}
+            />
+          ))}
+        </div>
+      </div>
 
-      {/* ── Asset list ── */}
-      <div className="mt-4 space-y-2">
-        {assets.map((asset) => (
-          <div key={asset._id} className="flex items-center gap-3 rounded-lg border border-white/10 glass px-4 py-2.5">
+      {/* ── Grouped asset library ── */}
+      <div className="mt-6">
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-medium text-white">Uploaded project library</h3>
+            <p className="mt-1 text-xs text-muted-foreground">Files are grouped by listing section so they are easy to review and manage.</p>
+          </div>
+          <span className="rounded-full border border-white/10 px-2.5 py-1 text-xs text-muted-foreground">{assets.length} total</span>
+        </div>
+        <div className="space-y-2">
+          {ASSET_SECTIONS.map((section) => {
+            const sectionAssets = assets.filter((asset) => section.categories.some((item) => item.value === asset.category));
+            if (!sectionAssets.length) return null;
+            return (
+              <details key={section.key} className="group rounded-xl border border-white/10 glass">
+                <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 [&::-webkit-details-marker]:hidden">
+                  <span className="min-w-0 flex-1 text-sm font-medium text-white">{section.title}</span>
+                  <span className="rounded-full bg-white/5 px-2.5 py-1 text-[11px] text-muted-foreground">{sectionAssets.length}</span>
+                  <ChevronDown size={15} className="text-muted-foreground transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="space-y-2 border-t border-white/10 p-3">
+                  {sectionAssets.map((asset) => (
+          <div key={asset._id} className="flex flex-wrap items-center gap-3 rounded-lg border border-white/10 bg-black/10 px-4 py-2.5">
             {asset.mimeType.startsWith("image/") ? (
               <img src={asset.fileUrl} alt="" className="size-10 rounded-md object-cover shrink-0" />
             ) : (
@@ -450,7 +526,7 @@ export default function PresentationManager({ project, onProjectUpdated }: Props
                 {verifyingId === asset._id ? "…" : asset.verified ? "Unverify" : "Verify"}
               </Button>
             )}
-            {asset.mimeType.startsWith("image/") && (
+            {asset.mimeType.startsWith("image/") && ["MASTER_PLAN", "SITE_PLAN", "SKETCH_LAYOUT", "FLOOR_PLAN", "LOCATION_MAP"].includes(asset.category) && (
               project.masterPlanUrl === asset.fileUrl ? (
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-violet-500/40 bg-violet-500/15 px-2.5 py-1 text-[11px] font-medium text-violet-300" title="This image is the 3D master plan">
                   <MapIcon size={11} /> Master Plan
@@ -480,10 +556,15 @@ export default function PresentationManager({ project, onProjectUpdated }: Props
               {deletingId === asset._id ? <Loader2 size={14} className="animate-spin" /> : <Trash2 size={14} />}
             </button>
           </div>
-        ))}
-        {assets.length === 0 && (
-          <p className="text-sm text-muted-foreground">No presentation assets uploaded yet.</p>
-        )}
+                  ))}
+                </div>
+              </details>
+            );
+          })}
+          {assets.length === 0 && (
+            <p className="rounded-lg border border-dashed border-white/10 p-6 text-center text-sm text-muted-foreground">No presentation assets uploaded yet.</p>
+          )}
+        </div>
       </div>
     </section>
   );
