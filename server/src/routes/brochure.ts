@@ -8,20 +8,16 @@ import { projects, projectAssets, brochureEvents } from "../db/schema";
 import { authenticate, requireRole, AuthedRequest } from "../middleware/auth";
 import { verifyAccessToken } from "../lib/jwt";
 import { isValidId } from "../lib/ids";
+import { getPublicUploadDir } from "../config/uploadPaths";
 
 const router = Router();
-
-const UPLOAD_DIR = process.env.UPLOAD_DIR
-  ? path.resolve(process.env.UPLOAD_DIR)
-  : path.resolve(__dirname, "../../uploads");
-if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 // PDF-only uploader for brochures (25 MB). Kept separate from the general
 // 10 MB uploader so brochures can be a little larger without loosening limits
 // elsewhere.
 const brochureUpload = multer({
   storage: multer.diskStorage({
-    destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+    destination: (_req, _file, cb) => cb(null, getPublicUploadDir()),
     filename: (_req, file, cb) => cb(null, `${Date.now()}-${Math.round(Math.random() * 1e9)}${path.extname(file.originalname) || ".pdf"}`),
   }),
   limits: { fileSize: 25 * 1024 * 1024 },
@@ -43,11 +39,11 @@ function diskPathFor(fileUrl: string): string | null {
   try {
     const name = path.basename(new URL(fileUrl).pathname);
     if (!name || name.includes("..")) return null;
-    return path.join(UPLOAD_DIR, name);
+    return path.join(getPublicUploadDir(), name);
   } catch {
     // Not a full URL — treat as a bare filename.
     const name = path.basename(fileUrl);
-    return name ? path.join(UPLOAD_DIR, name) : null;
+    return name ? path.join(getPublicUploadDir(), name) : null;
   }
 }
 

@@ -1,12 +1,7 @@
 import multer from "multer";
-import path from "path";
 import fs from "fs";
 import crypto from "crypto";
-
-const UPLOAD_DIR = process.env.UPLOAD_DIR
-  ? path.resolve(process.env.UPLOAD_DIR)
-  : path.resolve(__dirname, "../../uploads");
-if (!fs.existsSync(UPLOAD_DIR)) fs.mkdirSync(UPLOAD_DIR, { recursive: true });
+import { getPublicUploadDir } from "../config/uploadPaths";
 
 /** Stored extension for each MIME type the uploaders accept. */
 const EXT_BY_MIME: Record<string, string> = {
@@ -43,7 +38,7 @@ export function randomFileStem(): string {
 }
 
 const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
+  destination: (_req, _file, cb) => cb(null, getPublicUploadDir()),
   filename: (_req, file, cb) => {
     cb(null, `${randomFileStem()}${extensionForMime(file.mimetype)}`);
   },
