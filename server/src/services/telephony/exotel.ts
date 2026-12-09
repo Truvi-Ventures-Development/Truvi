@@ -26,21 +26,23 @@ function parseDate(v?: string): Date | null {
 }
 
 /**
- * Format a phone / ExoPhone the way Exotel's Connect API expects: digits only,
- * NO leading "+", and Indian numbers as a 0-prefixed 11-digit national number.
- * Exotel rejects a leading "+" and bare 10-digit numbers with
- * "Invalid 'From'/'To' specified", so we canonicalise every number here.
- *
- * Examples — all of "+91 98765 43210", "919876543210", "9876543210" and
- * "098765-43210" become "09876543210"; the ExoPhone "095-138-86363" stays
- * "09513886363".
+ * Connect Two Numbers expects E.164 phone numbers for the From and To legs.
+ * Preserve the ExoPhone representation configured as CallerId; Exotel virtual
+ * numbers are provisioned in the format shown in the Exotel dashboard.
  */
 function normalizeNumber(v: string): string {
-  let d = (v || "").replace(/\D/g, ""); // strip +, spaces, dashes, brackets
-  if (d.length === 12 && d.startsWith("91")) d = d.slice(2); // 91XXXXXXXXXX -> national
-  if (d.length === 11 && d.startsWith("0")) d = d.slice(1);  // 0XXXXXXXXXX  -> national
-  if (d.length === 10) return "0" + d;                        // 10-digit mobile -> 0XXXXXXXXXX
-  return d; // some other shape (short code / landline) — send digits as-is
+  let d = (v || "").replace(/\D/g, "");
+  if (d.startsWith("00")) d = d.slice(2);
+  if (d.length === 12 && d.startsWith("91")) return `+${d}`;
+  if (d.length === 11 && d.startsWith("0")) return `+91${d.slice(1)}`;
+  if (d.length === 10) return `+91${d}`;
+  return d ? `+${d}` : "";
+}
+
+function normalizeCallerId(v: string): string {
+  const value = (v || "").trim();
+  const digits = value.replace(/\D/g, "");
+  return value.startsWith("+") ? `+${digits}` : digits;
 }
 
 /**
@@ -66,7 +68,7 @@ export const exotelProvider: TelephonyProvider = {
     const form = new URLSearchParams();
     form.set("From", normalizeNumber(params.firstNumber));
     form.set("To", normalizeNumber(params.secondNumber));
-    form.set("CallerId", normalizeNumber(params.callerId));
+    form.set("CallerId", normalizeCallerId(params.callerId));
     form.set("CallType", "trans");
     if (params.record) form.set("Record", "true");
     form.set("StatusCallback", params.statusCallbackUrl);

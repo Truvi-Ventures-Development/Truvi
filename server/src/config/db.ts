@@ -186,13 +186,15 @@ async function ensureSchema(db: Db): Promise<void> {
        "created_at" timestamptz NOT NULL DEFAULT now()
      )`,
     `CREATE INDEX IF NOT EXISTS "brochure_events_project_idx" ON "brochure_events" ("project_id", "event_type", "created_at")`,
-    // Masked-call log (CP → Developer via a Truvi virtual number). Real numbers
-    // are never stored — only the provider's call id + the virtual number.
+    // Masked-call log for CP → Developer calls and employee → buyer CRM calls.
+    // Real phone numbers are never stored in this table.
     `CREATE TABLE IF NOT EXISTS "calls" (
        "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-       "project_id" uuid NOT NULL REFERENCES "projects"("id"),
-       "cp_id" uuid NOT NULL REFERENCES "users"("id"),
-       "developer_id" uuid NOT NULL REFERENCES "users"("id"),
+       "project_id" uuid REFERENCES "projects"("id"),
+       "cp_id" uuid REFERENCES "users"("id"),
+       "developer_id" uuid REFERENCES "users"("id"),
+       "buyer_crm_lead_id" uuid,
+       "employee_id" uuid REFERENCES "users"("id") ON DELETE SET NULL,
        "provider" text NOT NULL DEFAULT 'exotel',
        "provider_call_id" text,
        "virtual_number" text,
@@ -205,9 +207,15 @@ async function ensureSchema(db: Db): Promise<void> {
        "created_at" timestamptz NOT NULL DEFAULT now(),
        "updated_at" timestamptz NOT NULL DEFAULT now()
      )`,
+    `ALTER TABLE "calls" ALTER COLUMN "project_id" DROP NOT NULL`,
+    `ALTER TABLE "calls" ALTER COLUMN "cp_id" DROP NOT NULL`,
+    `ALTER TABLE "calls" ALTER COLUMN "developer_id" DROP NOT NULL`,
+    `ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "buyer_crm_lead_id" uuid`,
+    `ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "employee_id" uuid REFERENCES "users"("id") ON DELETE SET NULL`,
     `CREATE INDEX IF NOT EXISTS "calls_project_idx" ON "calls" ("project_id", "created_at")`,
     `CREATE INDEX IF NOT EXISTS "calls_developer_idx" ON "calls" ("developer_id", "created_at")`,
     `CREATE INDEX IF NOT EXISTS "calls_cp_idx" ON "calls" ("cp_id", "created_at")`,
+    `CREATE INDEX IF NOT EXISTS "calls_employee_idx" ON "calls" ("employee_id", "created_at")`,
     `CREATE INDEX IF NOT EXISTS "calls_provider_call_idx" ON "calls" ("provider_call_id")`,
     // Discount vouchers (coupon codes) + the columns that record a voucher on a
     // payment. Validated & applied server-side so a discount can't be forged.
@@ -2006,6 +2014,13 @@ async function ensureSchema(db: Db): Promise<void> {
     `CREATE INDEX IF NOT EXISTS "buyer_crm_leads_follow_up_idx" ON "buyer_crm_leads" ("next_follow_up_at")`,
     `CREATE INDEX IF NOT EXISTS "buyer_crm_leads_phone_idx" ON "buyer_crm_leads" ("phone")`,
     `CREATE INDEX IF NOT EXISTS "buyer_crm_leads_buyer_user_idx" ON "buyer_crm_leads" ("buyer_user_id")`,
+    `DO $$ BEGIN
+       IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'calls_buyer_crm_lead_id_fkey') THEN
+         ALTER TABLE "calls" ADD CONSTRAINT "calls_buyer_crm_lead_id_fkey"
+           FOREIGN KEY ("buyer_crm_lead_id") REFERENCES "buyer_crm_leads"("id") ON DELETE SET NULL;
+       END IF;
+     END $$`,
+    `CREATE INDEX IF NOT EXISTS "calls_buyer_crm_lead_idx" ON "calls" ("buyer_crm_lead_id", "created_at")`,
     `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "provider_campaign_id" text`,
     `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "provider_campaign_name" text`,
     `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "provider_adset_id" text`,

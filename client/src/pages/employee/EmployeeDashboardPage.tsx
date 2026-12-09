@@ -136,6 +136,7 @@ export default function EmployeeDashboardPage() {
 
   // Buyer CRM (Meta Leads / Site Leads) State
   const [crmLeads, setCrmLeads] = useState<any[]>([]);
+  const [dialingCrmLeadId, setDialingCrmLeadId] = useState<string | null>(null);
   const [_crmSummary, setCrmSummary] = useState<any>(null);
   const [crmLoading, setCrmLoading] = useState(false);
   const [crmSite, setCrmSite] = useState("");
@@ -259,6 +260,18 @@ export default function EmployeeDashboardPage() {
       await loadCrmLeads();
     } catch (err: any) {
       toast.error(err?.response?.data?.error || "Could not update lead stage.");
+    }
+  }
+
+  async function startBuyerCrmCall(leadId: string) {
+    setDialingCrmLeadId(leadId);
+    try {
+      const response = await api.post(`/buyer-crm/admin/leads/${leadId}/call`);
+      toast.success(response.data.message || "Call started. Answer your phone to connect with the buyer.");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || "Could not start the call.");
+    } finally {
+      setDialingCrmLeadId(null);
     }
   }
 
@@ -1533,7 +1546,6 @@ export default function EmployeeDashboardPage() {
                 const projName = lead.project?.name || "premium residential projects";
                 const waMessage = `Hello ${lead.fullName || "Sir/Madam"},\n\nThis is ${agentName} from *Truvi* regarding your enquiry for *${projName}*.\n\nI have the complete digital brochure, floor plans, and pricing ready to share with you. When is a good time to speak or arrange an exclusive site walkthrough?\n\nBest regards,\n${agentName} · Truvi`;
                 const waUrl = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(waMessage)}`;
-                const telUrl = `tel:+91${cleanPhone}`;
 
                 // Calculate follow-up status
                 let followUpStatus: { label: string; tone: string; isOverdue?: boolean } | null = null;
@@ -1586,9 +1598,9 @@ export default function EmployeeDashboardPage() {
                           </button>
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                          <a href={telUrl} className="inline-flex items-center gap-1 font-semibold text-emerald-400 hover:text-emerald-300">
+                          <span className="inline-flex items-center gap-1 font-semibold text-emerald-400">
                             <Phone size={12} /> +91 {cleanPhone}
-                          </a>
+                          </span>
                           {lead.email && <span className="truncate">· {lead.email}</span>}
                           <span>· {fmtDate(lead.createdAt)}</span>
                         </div>
@@ -1713,12 +1725,14 @@ export default function EmployeeDashboardPage() {
                     {/* Primary 1-Tap Action Bar (44px+ min touch targets for phone) */}
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 pt-1">
                       {/* Direct Phone Call Button */}
-                      <a
-                        href={telUrl}
-                        className="flex h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white font-bold text-xs shadow-md shadow-emerald-950/40 active:scale-[0.98] transition"
+                      <button
+                        type="button"
+                        onClick={() => void startBuyerCrmCall(lead._id)}
+                        disabled={dialingCrmLeadId !== null}
+                        className="flex h-11 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-emerald-500 hover:from-emerald-500 hover:to-emerald-400 text-white font-bold text-xs shadow-md shadow-emerald-950/40 active:scale-[0.98] transition disabled:cursor-wait disabled:opacity-60"
                       >
-                        <Phone size={15} /> Call Now
-                      </a>
+                        <Phone size={15} /> {dialingCrmLeadId === lead._id ? "Connecting…" : "Call Now"}
+                      </button>
 
                       {/* Direct WhatsApp Button */}
                       <a
