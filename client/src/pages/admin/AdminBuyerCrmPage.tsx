@@ -234,8 +234,12 @@ function generateWhatsAppGreeting(buyerName: string, projectName?: string | null
 
 interface CallRow {
   id: string;
-  projectId: string;
+  projectId: string | null;
+  buyerCrmLeadId: string | null;
+  employeeId: string | null;
   projectName: string | null;
+  leadName: string | null;
+  employeeName: string | null;
   developerName: string | null;
   cpName: string | null;
   status: string;
@@ -296,6 +300,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
   const [callFrom, setCallFrom] = useState("");
   const [callTo, setCallTo] = useState("");
   const [callSearch, setCallSearch] = useState("");
+  const [dialingLeadId, setDialingLeadId] = useState<string | null>(null);
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [loadingRec, setLoadingRec] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -347,7 +352,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
     const q = callSearch.trim().toLowerCase();
     if (!q) return callRows;
     return callRows.filter((r) =>
-      [r.projectName, r.developerName, r.cpName].some((n) => (n ?? "").toLowerCase().includes(q))
+      [r.projectName, r.leadName, r.employeeName, r.developerName, r.cpName].some((n) => (n ?? "").toLowerCase().includes(q))
     );
   }, [callRows, callSearch]);
 
@@ -674,6 +679,23 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
       toast.success("Activity logged.");
     } catch (error: any) {
       toast.error(error?.response?.data?.error || "Could not add activity.");
+    }
+  }
+
+  async function startLeadCall(id: string) {
+    setDialingLeadId(id);
+    try {
+      const response = await api.post(`/buyer-crm/admin/leads/${id}/call`);
+      toast.success(response.data.message || "Call started. Answer your phone to connect with the buyer.");
+      if (expandedId === id) {
+        const activityResponse = await api.get(`/buyer-crm/admin/leads/${id}/activities`);
+        setActivities(activityResponse.data.activities ?? []);
+      }
+      if (tab === "calls") await loadCalls();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || "Could not start the call.");
+    } finally {
+      setDialingLeadId(null);
     }
   }
 
@@ -1437,13 +1459,10 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                               )}
                             </div>
                             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-                              <a
-                                href={`tel:${row.phone}`}
-                                className="inline-flex items-center gap-1 text-sky-400 hover:underline"
-                              >
+                              <span className="inline-flex items-center gap-1 text-sky-400">
                                 <Phone size={11} />
                                 {row.phone}
-                              </a>
+                              </span>
                               {row.email && <span className="text-muted-foreground">{row.email}</span>}
                             </div>
                             <p className="mt-1 text-[11px] text-muted-foreground">{dateLabel(row.createdAt)}</p>
@@ -1575,12 +1594,15 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                               >
                                 <MessageCircle size={12} /> WhatsApp
                               </a>
-                              <a
-                                href={`tel:${row.phone}`}
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-muted-foreground hover:bg-white/10 transition"
+                              <button
+                                type="button"
+                                onClick={() => void startLeadCall(row._id)}
+                                disabled={dialingLeadId === row._id}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-muted-foreground hover:bg-white/10 disabled:cursor-wait disabled:opacity-60 transition"
                               >
-                                <Phone size={11} /> Call
-                              </a>
+                                {dialingLeadId === row._id ? <Loader2 size={11} className="animate-spin" /> : <Phone size={11} />}
+                                {dialingLeadId === row._id ? "Starting…" : "Call"}
+                              </button>
                             </div>
                           </td>
 
@@ -1785,7 +1807,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
             <table className="w-full min-w-[850px] text-left text-sm">
               <thead className="border-b border-white/10 text-[11px] uppercase tracking-wide text-muted-foreground">
                 <tr>
-                  <th className="p-3">Project</th>
+                  <th className="p-3">Project / Lead</th>
                   <th className="p-3">Caller</th>
                   <th className="p-3">Recipient</th>
                   <th className="p-3">Status</th>
@@ -1812,10 +1834,11 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                   filteredCalls.map((c) => (
                     <tr key={c.id} className="hover:bg-muted/30 transition">
                       <td className="p-3 font-medium">
-                        {c.projectName || <span className="text-muted-foreground">—</span>}
+                        <p>{c.projectName || <span className="text-muted-foreground">—</span>}</p>
+                        {c.leadName && <p className="mt-1 text-xs text-muted-foreground">Buyer: {c.leadName}</p>}
                       </td>
-                      <td className="p-3">{c.cpName || "Staff"}</td>
-                      <td className="p-3">{c.developerName || "Lead / Developer"}</td>
+                      <td className="p-3">{c.employeeName || c.cpName || "Staff"}</td>
+                      <td className="p-3">{c.leadName || c.developerName || "Lead / Developer"}</td>
                       <td className="p-3">
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium">
                           <span
@@ -2737,7 +2760,7 @@ function ActivityPanel({
 }) {
   const [followUp, setFollowUp] = useState(dateTimeInputValue(row.nextFollowUpAt));
   const [assigneeIds, setAssigneeIds] = useState<string[]>(() => leadAssignees(row).map((u) => u._id));
-  const [callingState, setCallingState] = useState<"IDLE" | "CALLING" | "CONNECTED">("IDLE");
+  const [callingState, setCallingState] = useState<"IDLE" | "CONNECTING" | "STARTED">("IDLE");
   const [callDisposition, setCallDisposition] = useState("INTERESTED");
 
   useEffect(() => {
@@ -2745,16 +2768,20 @@ function ActivityPanel({
     setAssigneeIds(leadAssignees(row).map((u) => u._id));
   }, [row._id, row.nextFollowUpAt, row.assignedTo?._id, row.assignedToIds?.join(",")]);
 
-  function handleCallNow() {
-    setCallingState("CALLING");
-    window.open(`tel:${row.phone}`, "_self");
-    setTimeout(() => {
-      setCallingState("CONNECTED");
-    }, 1500);
+  async function handleCallNow() {
+    setCallingState("CONNECTING");
+    try {
+      const response = await api.post(`/buyer-crm/admin/leads/${row._id}/call`);
+      setCallingState("STARTED");
+      toast.success(response.data.message || "Call started. Answer your phone to connect with the buyer.");
+    } catch (err: any) {
+      setCallingState("IDLE");
+      toast.error(err?.response?.data?.error || "Could not start the call.");
+    }
   }
 
   function handleSaveCallOutcome() {
-    const logContent = `Call placed to ${row.phone}. Disposition: ${callDisposition.replace(/_/g, " ")}. ${note.trim() ? "Note: " + note.trim() : ""}`;
+    const logContent = `Call outcome: ${callDisposition.replace(/_/g, " ")}. ${note.trim() ? "Note: " + note.trim() : ""}`;
     setNote(logContent);
     setType("CALL");
     setTimeout(() => {
@@ -2777,17 +2804,18 @@ function ActivityPanel({
               <div>
                 <p className="text-xs font-semibold">{row.phone}</p>
                 <p className="text-[10px] text-muted-foreground">
-                  {callingState === "IDLE" ? "Click to place call" : callingState === "CALLING" ? "Initiating call…" : "Call connected · Select outcome"}
+                  {callingState === "IDLE" ? "Call through Truvi website" : callingState === "CONNECTING" ? "Starting call…" : "Answer your phone, then record the outcome"}
                 </p>
               </div>
             </div>
-            {callingState === "IDLE" ? (
+            {callingState !== "STARTED" ? (
               <button
                 type="button"
-                onClick={handleCallNow}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 transition"
+                onClick={() => void handleCallNow()}
+                disabled={callingState === "CONNECTING"}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:cursor-wait disabled:opacity-60 transition"
               >
-                <Phone size={12} /> Call Now
+                <Phone size={12} /> {callingState === "CONNECTING" ? "Starting…" : "Call Now"}
               </button>
             ) : (
               <div className="flex items-center gap-1.5">
@@ -2809,7 +2837,7 @@ function ActivityPanel({
                   onClick={handleSaveCallOutcome}
                   className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500 transition"
                 >
-                  Save Log
+                  Save Outcome
                 </button>
                 <button
                   type="button"

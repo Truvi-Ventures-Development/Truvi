@@ -10,6 +10,7 @@ import { INSTAGRAM_URL, LINKEDIN_URL, WHATSAPP_CHANNEL_URL } from "@/lib/social"
 import { AmbassadorQRCode } from "@/components/AmbassadorQRCode";
 import { SiteNav } from "@/components/SiteNav";
 import { legalDisclosure } from "@/config/legalDisclosure";
+import { COMPANY_BANK_DETAILS } from "@/config/companyBankDetails";
 
 /* ── Palette: blue replaces gold everywhere ─────────────────────────────── */
 const BLUE = "#3B82F6";
@@ -497,6 +498,30 @@ export default function AboutPage() {
                   <p className="mt-1.5 truncate text-sm text-white/90">{c.value}</p>
                 </motion.a>
               ))}
+            </div>
+          </Reveal>
+
+          <Reveal delay={0.28}>
+            <div
+              className="mx-auto mt-8 max-w-2xl rounded-2xl p-6 text-left backdrop-blur-md"
+              style={{ background: NAVY, border: `1px solid ${BLUE_BORDER}` }}
+            >
+              <h3
+                className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.18em]"
+                style={{ color: BLUE }}
+              >
+                <Banknote size={16} /> Company Bank Details
+              </h3>
+              <dl className="mt-5 grid gap-x-8 gap-y-4 sm:grid-cols-2">
+                {COMPANY_BANK_DETAILS.map((detail) => (
+                  <div key={detail.label}>
+                    <dt className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/45">
+                      {detail.label}
+                    </dt>
+                    <dd className="mt-1 break-all text-sm text-white/90">{detail.value}</dd>
+                  </div>
+                ))}
+              </dl>
             </div>
           </Reveal>
 

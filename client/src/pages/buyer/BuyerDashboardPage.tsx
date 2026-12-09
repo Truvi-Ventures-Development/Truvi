@@ -12,6 +12,7 @@ import { MyPlans } from "@/components/MyPlans";
 import { DocumentUpload } from "@/components/DocumentUpload";
 import { HowToUseGuide } from "@/components/HowToUseGuide";
 import { useAuthStore } from "@/store/authStore";
+import { COMPANY_BANK_DETAILS } from "@/config/companyBankDetails";
 import { toast } from "sonner";
 import SoldOutBadge from "@/components/SoldOutBadge";
 import {
@@ -29,6 +30,7 @@ import {
   Save,
   ChevronDown,
   ChevronUp,
+  Banknote,
 } from "lucide-react";
 import { format } from "date-fns";
 import {
@@ -256,6 +258,20 @@ export default function BuyerDashboardPage() {
         storageKey="truvi_buyer_guide_dismissed"
         description="A quick voice guide — how to sign up, log in, browse properties, save your favourites and book a site visit."
       />
+
+      <section className="mt-6 rounded-2xl border border-white/10 bg-white/[0.03] p-5 md:p-6">
+        <h2 className="flex items-center gap-2 text-sm font-semibold uppercase tracking-[0.16em]">
+          <Banknote size={16} className="text-primary" /> Company Bank Details
+        </h2>
+        <dl className="mt-4 grid gap-x-8 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+          {COMPANY_BANK_DETAILS.map((detail) => (
+            <div key={detail.label}>
+              <dt className="text-xs text-muted-foreground">{detail.label}</dt>
+              <dd className="mt-1 break-all text-sm font-medium">{detail.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
 
       {/* Tabs */}
       <div className="mt-7 flex gap-1 border-b border-white/10 overflow-x-auto">

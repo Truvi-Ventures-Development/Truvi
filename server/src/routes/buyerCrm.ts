@@ -6,21 +6,25 @@ import { and, asc, count, desc, eq, ilike, inArray, or, sql, type SQL } from "dr
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { getDatabaseStatus, getDb } from "../config/db";
+import { getEnv } from "../config/env";
 import {
   buyerCrmActivities,
   buyerCrmLeadAssignments,
   buyerCrmLeads,
+  calls,
   employees,
   leads,
   metaAdFormMappings,
   projects,
   propertyRequirements,
   users,
+  type CallStatus,
 } from "../db/schema";
 import { authenticate, requireRole, type AuthedRequest } from "../middleware/auth";
 import { isValidId } from "../lib/ids";
 import { logAudit } from "../services/audit";
 import { createNotifications } from "../services/notificationService";
+import { getTelephonyProvider } from "../services/telephony";
 import { emitBuyerCrmProjectLeadCountUpdate } from "../sockets";
 
 const router = Router();
@@ -43,6 +47,13 @@ function normalizePhone(value: string): string {
   if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
   if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
   return digits;
+}
+
+function callStatusCallbackUrl(): string | null {
+  const env = getEnv();
+  const base = env.publicUrl.replace(/\/+$/, "");
+  if (!/^https:\/\//i.test(base) || !env.telephony.webhookToken) return null;
+  return `${base}/api/calls/webhook/exotel?token=${encodeURIComponent(env.telephony.webhookToken)}`;
 }
 
 export type BuyerCrmAccess = {
@@ -914,6 +925,117 @@ router.patch("/admin/leads/:id", requireRole("ADMIN", "EMPLOYEE"), async (req: A
       assignedToIds: finalAssigneeIds,
       ...(nextAssigneeIds !== null ? { assignedUsers: nextStaffList } : {}),
     },
+  });
+});
+
+router.post("/admin/leads/:id/call", requireRole("ADMIN", "EMPLOYEE"), async (req: AuthedRequest, res: Response) => {
+  if (!isValidId(req.params.id)) return res.status(404).json({ error: "Buyer lead not found." });
+  const access = await getBuyerCrmAccess(req);
+  if (!access) return res.status(403).json({ error: "Insufficient permissions for Buyer CRM." });
+
+  const db = getDb();
+  const [lead] = await db.select().from(buyerCrmLeads).where(eq(buyerCrmLeads._id, req.params.id)).limit(1);
+  if (!lead) return res.status(404).json({ error: "Buyer lead not found." });
+
+  if (!access.isAdmin) {
+    if (!access.canCreateActivity) return res.status(403).json({ error: "You do not have permission to call buyer leads." });
+    const [employee] = await db.select({ permissions: employees.permissions, status: employees.status })
+      .from(employees).where(eq(employees.accountUserId, access.userId)).limit(1);
+    const permissions = employee?.permissions || [];
+    if (!employee || employee.status === "INACTIVE" || (permissions.length > 0 && !permissions.includes("telecalling.use"))) {
+      return res.status(403).json({ error: "Telecalling access is not enabled for your account." });
+    }
+    const assignedIds = await getBuyerCrmLeadAssigneeIds(db, lead._id, lead.assignedToId);
+    if (lead.createdById !== access.userId && !assignedIds.includes(access.userId)) {
+      return res.status(404).json({ error: "This lead must be assigned to you before you can call it." });
+    }
+  }
+
+  if (!lead.contactConsent) {
+    return res.status(409).json({ error: "Contact consent must be confirmed on this lead before calling." });
+  }
+
+  const [caller] = await db.select({ name: users.name, phone: users.phone, phoneVerified: users.phoneVerified })
+    .from(users).where(eq(users._id, access.userId)).limit(1);
+  if (!caller?.phone) return res.status(400).json({ error: "Add a phone number to your Truvi profile before placing calls." });
+  if (!caller.phoneVerified) return res.status(403).json({ error: "Verify your phone number in your Truvi profile before placing calls." });
+  const callerPhone = normalizePhone(caller.phone);
+  const buyerPhone = normalizePhone(lead.phone);
+  if (callerPhone.length !== 10) return res.status(400).json({ error: "Your verified phone number must be an Indian 10-digit mobile number." });
+  if (buyerPhone.length !== 10) return res.status(400).json({ error: "This buyer phone number is not a valid Indian mobile number." });
+
+  const env = getEnv();
+  const provider = getTelephonyProvider();
+  if (!provider.isConfigured()) {
+    return res.status(503).json({ error: "Website calling is not configured. Add the Exotel account credentials and virtual number on the VPS." });
+  }
+  const statusCallbackUrl = callStatusCallbackUrl();
+  if (!statusCallbackUrl) {
+    return res.status(503).json({ error: "Set PUBLIC_URL to the HTTPS website address and configure TELEPHONY_WEBHOOK_TOKEN on the VPS." });
+  }
+
+  let providerCallId: string | null = null;
+  let status: CallStatus = "INITIATED";
+  try {
+    const result = await provider.connect({
+      firstNumber: callerPhone,
+      secondNumber: buyerPhone,
+      callerId: env.telephony.exotel.callerId,
+      statusCallbackUrl,
+      record: env.telephony.exotel.record,
+    });
+    providerCallId = result.providerCallId;
+    status = result.status;
+  } catch {
+    console.warn("Buyer CRM call request failed at the telephony provider.");
+    await db.insert(calls).values({
+      projectId: lead.projectId,
+      buyerCrmLeadId: lead._id,
+      employeeId: access.userId,
+      provider: provider.name,
+      virtualNumber: env.telephony.exotel.callerId,
+      status: "FAILED",
+      startedAt: new Date(),
+    });
+    await db.insert(buyerCrmActivities).values({
+      leadId: lead._id,
+      actorUserId: access.userId,
+      type: "CALL",
+      content: `Website call could not be started by ${caller.name}.`,
+    });
+    return res.status(502).json({ error: "The calling provider could not start this call. Check the Exotel account and number settings." });
+  }
+
+  const [call] = await db.insert(calls).values({
+    projectId: lead.projectId,
+    buyerCrmLeadId: lead._id,
+    employeeId: access.userId,
+    provider: provider.name,
+    providerCallId,
+    virtualNumber: env.telephony.exotel.callerId,
+    status,
+    startedAt: new Date(),
+  }).returning({ _id: calls._id, status: calls.status });
+
+  await db.insert(buyerCrmActivities).values({
+    leadId: lead._id,
+    actorUserId: access.userId,
+    type: "CALL",
+    content: `Website call initiated by ${caller.name}. Answer your phone to connect with the buyer.`,
+  });
+  await db.update(buyerCrmLeads).set({ updatedAt: new Date() }).where(eq(buyerCrmLeads._id, lead._id));
+  await logAudit({
+    userId: access.userId,
+    action: "BUYER_CRM_CALL_INITIATED",
+    resourceType: "buyer_crm_lead",
+    resourceId: lead._id,
+    metadata: { callId: call._id, provider: provider.name, status: call.status },
+  });
+
+  return res.status(201).json({
+    callId: call._id,
+    status: call.status,
+    message: "Call started. Answer your verified phone to be connected to the buyer.",
   });
 });
 

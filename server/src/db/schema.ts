@@ -1458,9 +1458,11 @@ export const calls = pgTable(
   "calls",
   {
     _id: uuid("id").defaultRandom().primaryKey(),
-    projectId: uuid("project_id").notNull().references(() => projects._id),
-    cpId: uuid("cp_id").notNull().references(() => users._id),
-    developerId: uuid("developer_id").notNull().references(() => users._id),
+    projectId: uuid("project_id").references(() => projects._id),
+    cpId: uuid("cp_id").references(() => users._id),
+    developerId: uuid("developer_id").references(() => users._id),
+    buyerCrmLeadId: uuid("buyer_crm_lead_id").references(() => buyerCrmLeads._id, { onDelete: "set null" }),
+    employeeId: uuid("employee_id").references(() => users._id, { onDelete: "set null" }),
     provider: text("provider").notNull().default("exotel"),
     providerCallId: text("provider_call_id"),
     virtualNumber: text("virtual_number"),
@@ -1477,6 +1479,8 @@ export const calls = pgTable(
     index("calls_project_idx").on(t.projectId, t.createdAt),
     index("calls_developer_idx").on(t.developerId, t.createdAt),
     index("calls_cp_idx").on(t.cpId, t.createdAt),
+    index("calls_buyer_crm_lead_idx").on(t.buyerCrmLeadId, t.createdAt),
+    index("calls_employee_idx").on(t.employeeId, t.createdAt),
     index("calls_provider_call_idx").on(t.providerCallId),
   ]
 );

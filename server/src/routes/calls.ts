@@ -3,7 +3,7 @@ import { isWebhookTokenValid } from "../lib/webhookToken";
 import { trustedExotelRecordingUrl } from "../lib/trustedExotelRecordingUrl";
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { getDb } from "../config/db";
-import { calls, projects, users, CallStatus } from "../db/schema";
+import { buyerCrmLeads, calls, projects, users, CallStatus } from "../db/schema";
 import { authenticate, requireRole, AuthedRequest } from "../middleware/auth";
 import { isValidId } from "../lib/ids";
 import { getEnv } from "../config/env";
@@ -229,12 +229,15 @@ router.get("/admin/calls", authenticate, requireRole("ADMIN"), async (req: Authe
     .offset((page - 1) * limit);
 
   // Resolve display names in batch (never any phone numbers).
-  const projectIds = [...new Set(rows.map((r) => r.projectId))];
-  const userIds = [...new Set(rows.flatMap((r) => [r.developerId, r.cpId]))];
+  const projectIds = [...new Set(rows.flatMap((r) => r.projectId ? [r.projectId] : []))];
+  const userIds = [...new Set(rows.flatMap((r) => [r.developerId, r.cpId, r.employeeId].filter((id): id is string => Boolean(id))))];
+  const crmLeadIds = [...new Set(rows.flatMap((r) => r.buyerCrmLeadId ? [r.buyerCrmLeadId] : []))];
   const projectRows = projectIds.length ? await db.select({ _id: projects._id, name: projects.name }).from(projects).where(inArray(projects._id, projectIds)) : [];
   const userRows = userIds.length ? await db.select({ _id: users._id, name: users.name }).from(users).where(inArray(users._id, userIds)) : [];
+  const crmLeadRows = crmLeadIds.length ? await db.select({ _id: buyerCrmLeads._id, name: buyerCrmLeads.fullName }).from(buyerCrmLeads).where(inArray(buyerCrmLeads._id, crmLeadIds)) : [];
   const projName = new Map(projectRows.map((p) => [String(p._id), p.name]));
   const userName = new Map(userRows.map((u) => [String(u._id), u.name]));
+  const crmLeadName = new Map(crmLeadRows.map((lead) => [String(lead._id), lead.name]));
 
   const [{ count } = { count: 0 }] = await db
     .select({ count: sql<number>`count(*)::int` })
@@ -244,9 +247,11 @@ router.get("/admin/calls", authenticate, requireRole("ADMIN"), async (req: Authe
   res.json({
     calls: rows.map((c) => ({
       ...serializeCall(c),
-      projectName: projName.get(String(c.projectId)) ?? null,
-      developerName: userName.get(String(c.developerId)) ?? null,
-      cpName: userName.get(String(c.cpId)) ?? null,
+      projectName: c.projectId ? projName.get(String(c.projectId)) ?? null : null,
+      developerName: c.developerId ? userName.get(String(c.developerId)) ?? null : null,
+      cpName: c.cpId ? userName.get(String(c.cpId)) ?? null : null,
+      employeeName: c.employeeId ? userName.get(String(c.employeeId)) ?? null : null,
+      leadName: c.buyerCrmLeadId ? crmLeadName.get(String(c.buyerCrmLeadId)) ?? null : null,
     })),
     total: Number(count),
     page,
@@ -301,6 +306,8 @@ function serializeCall(c: typeof calls.$inferSelect) {
     projectId: c.projectId,
     cpId: c.cpId,
     developerId: c.developerId,
+    buyerCrmLeadId: c.buyerCrmLeadId,
+    employeeId: c.employeeId,
     provider: c.provider,
     virtualNumber: c.virtualNumber,
     status: c.status,
