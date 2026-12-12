@@ -236,8 +236,10 @@ function PageTransition({ children }: { children: ReactNode }) {
   // with the viewport even if a previous route left the shared-nav state stale.
   const navOffset = globalNavVisible && !ownShell;
   const user = useAuthStore((s) => s.user);
-  // The "← Back" link sits just under the app-level navbar, in the page flow.
-  const pageBack = navOffset && pathname !== "/investor-club" && showsNavBack(pathname, user ? dashboardPath(user) : null);
+  // Keep auth screens focused; the global navbar already provides navigation.
+  // Other secondary pages retain their contextual back link.
+  const authRoute = ["/login", "/signup", "/forgot-password", "/verify-email"].includes(pathname.replace(/\/+$/, ""));
+  const pageBack = navOffset && !authRoute && pathname !== "/investor-club" && showsNavBack(pathname, user ? dashboardPath(user) : null);
   return (
     <motion.div
       key={transitionKey}

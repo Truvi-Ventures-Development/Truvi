@@ -143,7 +143,7 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="relative min-h-[calc(100dvh-5rem)] px-4 pb-10 pt-5 sm:px-6 sm:pt-6 lg:px-8">
+    <main className="relative min-h-[calc(100dvh-5rem)] px-4 pb-[calc(4rem+env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5 lg:px-8 lg:pb-3">
       <AuthShowcaseLayout>
         <motion.div
           initial={{ opacity: 0, y: 24, scale: 0.98 }}
@@ -151,7 +151,7 @@ export default function LoginPage() {
           transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
           className="relative w-full max-w-md"
         >
-        <AuthCard>
+        <AuthCard frame={false} className="px-1 py-1 sm:px-2">
             {otpPhase ? (
               <OtpStep
                 email={otpPhase.email}

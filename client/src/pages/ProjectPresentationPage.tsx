@@ -525,7 +525,7 @@ export default function ProjectPresentationPage() {
             )}
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/[0.07] pt-4">
-            <BrochureActions projectId={project._id} projectName={project.name} />
+            <BrochureActions projectId={project._id} projectName={project.name} brochureUrl={project.brochureUrl} />
             <CallDeveloperButton projectId={project._id} />
           </div>
         </section>

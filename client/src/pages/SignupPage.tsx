@@ -330,7 +330,7 @@ export default function SignupPage() {
 
 
   return (
-    <main className="relative min-h-[calc(100dvh-5rem)] px-4 pb-[calc(5rem+env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-8 lg:px-8">
+    <main className="relative min-h-[calc(100dvh-5rem)] px-4 pb-[calc(4rem+env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5 lg:px-8 lg:pb-3">
       <AuthShowcaseLayout>
         <motion.div
           initial={{ opacity: 0, y: 24, scale: 0.98 }}
@@ -340,7 +340,7 @@ export default function SignupPage() {
         >
         {/* Compact card: two fields per row on larger screens so the whole
             form fits on one screen without scrolling. */}
-        <AuthCard topLeft={<VoiceGuideButton key={guideAudio} audioSrc={guideAudio} />} className="!px-5 !pt-5 !pb-5 sm:!px-7">
+        <AuthCard frame={false} topLeft={<VoiceGuideButton key={guideAudio} audioSrc={guideAudio} />} className="!px-1 !py-1 sm:!px-2">
             {step === "otp" && pending ? (
               <OtpStep
                 email={pending.email}
