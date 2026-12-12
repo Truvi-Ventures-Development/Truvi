@@ -20,7 +20,6 @@ import CallDeveloperButton from "@/components/CallDeveloperButton";
 import ProjectComments from "@/components/ProjectComments";
 import ShareProjectButton from "@/components/ShareProjectButton";
 import NearbyAmenities from "@/components/NearbyAmenities";
-import ProjectLocationMap from "@/components/ProjectLocationMap";
 import type { Project, ProjectAsset } from "@/types";
 import SoldOutBadge from "@/components/SoldOutBadge";
 import AddLeadModal, { type SiteVisitDraft } from "@/components/leads/AddLeadModal";
@@ -569,7 +568,23 @@ export default function ProjectPresentationPage() {
               <p className="mt-1 text-sm text-white/55">{formatProjectLocation(project.location, project.city)}</p>
             </div>
           </div>
-          <ProjectLocationMap project={project} />
+          <div className="flex flex-col gap-5 rounded-3xl border border-white/10 bg-[#0a0d14]/85 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-sky-400/25 bg-sky-500/10 text-sky-300">
+                <MapPin size={18} />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-semibold text-white">Project location</p>
+                <p className="mt-1 text-sm leading-relaxed text-white/60">{formatProjectLocation(project.location, project.city)}</p>
+              </div>
+            </div>
+            <Link
+              to={`/projects/${project._id}/3d`}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-sky-400/30 bg-sky-500/10 px-5 py-2.5 text-sm font-medium text-sky-200 transition hover:bg-sky-500/20"
+            >
+              <Box size={15} /> View on 3D project map
+            </Link>
+          </div>
         </section>
 
       {/* Features & facilities */}
