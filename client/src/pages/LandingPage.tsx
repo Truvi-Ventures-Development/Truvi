@@ -1015,7 +1015,7 @@ export default function LandingPage() {
       {/* !justify-start: the hero is taller than one screen, so vertical
           centering would push its top underneath the fixed navbar. */}
       <Section className="homepage-hero-section text-left">
-        <div className="homepage-hero-inner mx-auto w-full max-w-5xl">
+        <div className="homepage-hero-inner mx-auto grid w-full items-center gap-8 lg:grid-cols-[minmax(0,1.08fr)_minmax(320px,0.92fr)] lg:gap-6">
           <div className="homepage-hero-copy max-w-[590px]">
             {showEnrollBanner && (
               <Reveal>
@@ -1029,6 +1029,11 @@ export default function LandingPage() {
                 </Link>
               </Reveal>
             )}
+            <Reveal>
+              <p className="mb-3 inline-flex items-center gap-2 rounded-full border border-sky-200/20 bg-sky-300/[0.08] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-sky-100">
+                <span className="size-1.5 rounded-full bg-sky-300" /> Clearer project decisions
+              </p>
+            </Reveal>
             <Reveal delay={0.1}>
               <h1 className="homepage-hero-title font-display font-medium tracking-tight text-white">
                 The <span className="homepage-intelligence-highlight">Intelligence</span> Layer<br />
@@ -1070,6 +1075,25 @@ export default function LandingPage() {
                   Search <span className="hidden sm:inline">projects</span>
                 </button>
               </form>
+            </Reveal>
+            <Reveal delay={0.52}>
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                <span className="mr-1 text-white/60">Browse:</span>
+                {[
+                  ["Apartments", "APARTMENT"],
+                  ["Villas", "VILLA"],
+                  ["Plots", "PLOT"],
+                  ["Commercial", "COMMERCIAL"],
+                ].map(([label, category]) => (
+                  <Link
+                    key={category}
+                    to={`/projects?cat=${category}`}
+                    className="rounded-full border border-white/20 bg-black/25 px-3 py-1.5 text-white/85 transition hover:border-sky-200/50 hover:bg-sky-400/10 hover:text-white"
+                  >
+                    {label}
+                  </Link>
+                ))}
+              </div>
             </Reveal>
           </div>
 
