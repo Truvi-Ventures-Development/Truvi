@@ -46,7 +46,7 @@ export function AuthAurora() {
 /** Shared real-estate photo split layout for login and account creation. */
 export function AuthShowcaseLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mx-auto grid w-full max-w-[1240px] overflow-hidden rounded-[28px] border border-white/10 bg-[#0a0d14]/85 shadow-2xl shadow-black/30 backdrop-blur-2xl lg:grid-cols-[minmax(0,0.78fr)_minmax(0,1.22fr]">
+    <div className="mx-auto grid w-full max-w-[1240px] overflow-hidden rounded-[28px] border border-white/10 bg-[#0a0d14]/85 shadow-2xl shadow-black/30 backdrop-blur-2xl lg:grid-cols-[minmax(0,0.78fr)_minmax(0,1.22fr)]">
       <aside className="relative isolate flex min-h-[190px] overflow-hidden bg-[#080b12] sm:min-h-[220px] lg:min-h-[min(700px,calc(100dvh-7rem))]">
         <img
           src="/images/truvi-luxury-dark-bg.jpg"
