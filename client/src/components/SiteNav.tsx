@@ -231,7 +231,7 @@ export function SiteNav({ global = false, hideBack = false, transparent = false 
         {/* At narrower laptop / high-zoom widths, keep the main destinations
             visible and leave secondary links in the menu instead of hiding all
             navigation behind the hamburger. */}
-        <nav aria-label="Primary navigation" className="hidden min-w-0 flex-1 items-center justify-center gap-2 text-[9px] uppercase tracking-[0.04em] text-muted-foreground md:flex xl:hidden">
+        <nav aria-label="Primary navigation" className="hidden min-w-0 flex-1 items-center justify-center gap-2 text-[9px] uppercase tracking-[0.04em] text-muted-foreground md:flex lg:hidden">
           {visibleLinks.slice(0, 3).map((link) => (
             <NavItem key={link.label} link={link} onNavigate={close} className="shrink-0 whitespace-nowrap transition-colors hover:text-foreground" />
           ))}
