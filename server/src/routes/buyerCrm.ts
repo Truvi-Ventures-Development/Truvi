@@ -49,6 +49,15 @@ function normalizePhone(value: string): string {
   return digits;
 }
 
+/** Normalize common Indian mobile formats to the number Exotel expects. */
+function normalizeIndianMobile(value: string): string | null {
+  let digits = value.replace(/\D/g, "");
+  if (digits.startsWith("0091")) digits = digits.slice(4);
+  else if (digits.length >= 12 && digits.startsWith("91")) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  return /^[6-9]\d{9}$/.test(digits) ? `+91${digits}` : null;
+}
+
 function callStatusCallbackUrl(): string | null {
   const env = getEnv();
   const base = env.publicUrl.replace(/\/+$/, "");
@@ -959,10 +968,10 @@ router.post("/admin/leads/:id/call", requireRole("ADMIN", "EMPLOYEE"), async (re
     .from(users).where(eq(users._id, access.userId)).limit(1);
   if (!caller?.phone) return res.status(400).json({ error: "Add a phone number to your Truvi profile before placing calls." });
   if (!caller.phoneVerified) return res.status(403).json({ error: "Verify your phone number in your Truvi profile before placing calls." });
-  const callerPhone = normalizePhone(caller.phone);
-  const buyerPhone = normalizePhone(lead.phone);
-  if (callerPhone.length !== 10) return res.status(400).json({ error: "Your verified phone number must be an Indian 10-digit mobile number." });
-  if (buyerPhone.length !== 10) return res.status(400).json({ error: "This buyer phone number is not a valid Indian mobile number." });
+  const callerPhone = normalizeIndianMobile(caller.phone);
+  const buyerPhone = normalizeIndianMobile(lead.phone);
+  if (!callerPhone) return res.status(400).json({ error: "We couldn't use your verified profile number. Update it in My Profile using your Indian mobile number, then verify it again." });
+  if (!buyerPhone) return res.status(400).json({ error: "This lead doesn't have a valid Indian mobile number, so a call can't be placed." });
 
   const env = getEnv();
   const provider = getTelephonyProvider();

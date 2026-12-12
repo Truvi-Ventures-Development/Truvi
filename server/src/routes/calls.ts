@@ -82,6 +82,45 @@ async function readRecordingBody(upstream: Response): Promise<Buffer | null> {
 
 const router = Router();
 
+// ── Employee: own website-call history ─────────────────────────────────────
+// Employees can see only calls they placed. Phone numbers and provider URLs
+// are intentionally omitted; Admins can review the full call log separately.
+router.get("/employee/calls", authenticate, requireRole("EMPLOYEE"), async (req: AuthedRequest, res) => {
+  const db = getDb();
+  const userId = req.user!.userId;
+  const rows = await db
+    .select()
+    .from(calls)
+    .where(eq(calls.employeeId, userId))
+    .orderBy(desc(calls.createdAt))
+    .limit(100);
+
+  const projectIds = [...new Set(rows.flatMap((row) => row.projectId ? [row.projectId] : []))];
+  const leadIds = [...new Set(rows.flatMap((row) => row.buyerCrmLeadId ? [row.buyerCrmLeadId] : []))];
+  const projectRows = projectIds.length
+    ? await db.select({ id: projects._id, name: projects.name }).from(projects).where(inArray(projects._id, projectIds))
+    : [];
+  const leadRows = leadIds.length
+    ? await db.select({ id: buyerCrmLeads._id, name: buyerCrmLeads.fullName }).from(buyerCrmLeads).where(inArray(buyerCrmLeads._id, leadIds))
+    : [];
+  const projectNames = new Map(projectRows.map((project) => [String(project.id), project.name]));
+  const leadNames = new Map(leadRows.map((lead) => [String(lead.id), lead.name]));
+
+  res.json({
+    calls: rows.map((row) => ({
+      id: row._id,
+      leadName: row.buyerCrmLeadId ? leadNames.get(String(row.buyerCrmLeadId)) ?? "Buyer lead" : null,
+      projectName: row.projectId ? projectNames.get(String(row.projectId)) ?? null : null,
+      status: row.status,
+      startedAt: row.startedAt?.toISOString() ?? null,
+      endedAt: row.endedAt?.toISOString() ?? null,
+      durationSec: row.durationSec,
+      createdAt: row.createdAt?.toISOString() ?? null,
+    })),
+    total: rows.length,
+  });
+});
+
 function callbackUrl(): string {
   const base = getEnv().publicUrl || process.env.PUBLIC_URL || "http://localhost:5000";
   const token = getEnv().telephony.webhookToken;

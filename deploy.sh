@@ -115,5 +115,5 @@ else
   exit 1
 fi
 echo "Now hard-refresh the browser: Ctrl+Shift+R"
-echo "If the database schema changed in this release, also run:"
-echo "  cd server && npx drizzle-kit push"
+echo "This deploy does not apply schema changes to the database."
+echo "Do not run 'drizzle-kit push' against production without reviewing the proposed SQL: it may drop columns and delete stored data."
