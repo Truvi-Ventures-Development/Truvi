@@ -245,14 +245,14 @@ export default function InventoryPage() {
         <div className="mx-auto max-w-[1320px]">
           {/* Editorial title + search create a calmer, more deliberate first view. */}
           <section className="relative isolate overflow-hidden rounded-[28px] border border-white/10 bg-[linear-gradient(125deg,rgba(20,25,33,0.9),rgba(10,14,20,0.76)_58%,rgba(15,24,34,0.82))] px-5 py-7 shadow-[0_26px_80px_rgba(0,0,0,0.22)] sm:rounded-[34px] sm:px-8 sm:py-9 lg:px-12 lg:py-12">
-            <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-32 -z-10 size-[28rem] rounded-full bg-[radial-gradient(circle,rgba(184,157,104,0.16),transparent_68%)]" />
+            <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-32 -z-10 size-[28rem] rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.16),transparent_68%)]" />
             <div className="grid items-end gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:gap-12">
               <div className="max-w-2xl">
-                <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.3em] text-[#d4c39a] sm:text-xs">
-                  <span className="h-px w-8 bg-[#d4c39a]/70" /> Truvi verified collection
+                <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.3em] text-sky-300 sm:text-xs">
+                  <span className="h-px w-8 bg-sky-300/70" /> Truvi verified collection
                 </p>
                 <h1 className="mt-4 max-w-2xl font-display text-[2.65rem] font-medium leading-[1.04] tracking-[-0.035em] text-white sm:text-5xl lg:text-[3.7rem]">
-                  Find a place <span className="text-[#e2d2aa]">worth owning.</span>
+                  Find a place <span className="text-sky-200">worth owning.</span>
                 </h1>
                 <p className="mt-4 max-w-xl text-sm leading-6 text-white/65 sm:text-base sm:leading-7">
                   Explore considered projects with verified details, live availability, and a real team ready to help.
@@ -264,14 +264,14 @@ export default function InventoryPage() {
                   Search the collection
                 </label>
                 <div className="relative">
-                  <Search size={18} strokeWidth={1.8} className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-[#d4c39a]" />
+                  <Search size={18} strokeWidth={1.8} className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-sky-300" />
                   <input
                     id="inventory-search"
                     type="search"
                     placeholder="Project, city or neighbourhood"
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    className="h-12 w-full rounded-[15px] border border-white/10 bg-white/[0.055] pl-11 pr-11 text-sm text-white placeholder:text-white/35 outline-none transition focus:border-[#d4c39a]/55 focus:bg-white/[0.075] focus:ring-2 focus:ring-[#d4c39a]/10"
+                    className="h-12 w-full rounded-[15px] border border-white/10 bg-white/[0.055] pl-11 pr-11 text-sm text-white placeholder:text-white/35 outline-none transition focus:border-[var(--trust)]/60 focus:bg-white/[0.075] focus:ring-2 focus:ring-sky-400/10"
                   />
                   {search && (
                     <button onClick={() => setSearch("")} aria-label="Clear search" className="absolute right-3 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full text-white/55 transition hover:bg-white/10 hover:text-white">
@@ -284,7 +284,7 @@ export default function InventoryPage() {
                   <button
                     onClick={toggleNearMe}
                     aria-pressed={nearMe}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold transition ${nearMe ? "bg-[#d4c39a] text-[#171713]" : "border border-white/12 bg-white/[0.04] text-white/75 hover:bg-white/[0.09]"}`}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition ${nearMe ? "border-[var(--trust)]/60 bg-[var(--trust)]/15 text-sky-200" : "border-white/12 bg-white/[0.04] text-white/75 hover:bg-white/[0.09]"}`}
                   >
                     <Navigation size={13} className={nearMe && locStatus === "loading" ? "animate-pulse" : ""} />
                     {nearMe ? "Nearest" : "Near me"}
@@ -305,7 +305,7 @@ export default function InventoryPage() {
                     type="button"
                     aria-pressed={active}
                     onClick={() => selectCategory(filter.key)}
-                    className={`rounded-full px-4 py-2.5 text-sm transition ${active ? "bg-[#e2d2aa] font-semibold text-[#191813] shadow-[0_6px_20px_rgba(0,0,0,0.18)]" : "border border-transparent text-white/60 hover:border-white/10 hover:bg-white/[0.045] hover:text-white"}`}
+                    className={`rounded-full px-4 py-2.5 text-sm transition ${active ? "bg-[var(--trust)] font-semibold text-white shadow-[0_6px_20px_rgba(59,130,246,0.2)]" : "border border-transparent text-white/60 hover:border-white/10 hover:bg-white/[0.045] hover:text-white"}`}
                   >
                     {filter.label}
                   </button>
@@ -328,8 +328,8 @@ export default function InventoryPage() {
                   {search.trim() ? ` for “${search.trim()}”` : ""}
                 </p>
               </div>
-              <label className="inline-flex h-11 items-center gap-2 rounded-full border border-white/12 bg-white/[0.035] px-4 text-xs text-white/75 transition focus-within:border-[#d4c39a]/45">
-                <SlidersHorizontal size={14} aria-hidden="true" className="text-[#d4c39a]" />
+              <label className="inline-flex h-11 items-center gap-2 rounded-full border border-white/12 bg-white/[0.035] px-4 text-xs text-white/75 transition focus-within:border-sky-400/45">
+                <SlidersHorizontal size={14} aria-hidden="true" className="text-sky-300" />
                 <span className="sr-only">Sort properties</span>
                 <select
                   id="inventory-sort-select"
@@ -356,7 +356,7 @@ export default function InventoryPage() {
                     ? user ? "Save a property with the heart button and it will appear here." : "Sign in to keep a private shortlist of properties you like."
                     : "Try another location or clear your search to see more of the collection."}
                 </p>
-                {search && <button onClick={() => setSearch("")} className="mt-5 rounded-full border border-[#d4c39a]/35 px-4 py-2 text-xs font-semibold text-[#e2d2aa] transition hover:bg-[#d4c39a]/10">Clear search</button>}
+                {search && <button onClick={() => setSearch("")} className="mt-5 rounded-full border border-sky-400/35 px-4 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/10">Clear search</button>}
               </div>
             ) : (
               <>
@@ -480,7 +480,7 @@ function ListingCard({
 
   return (
     <div
-      className={`group relative min-w-0 rounded-[24px] border bg-[#0a0d14] transition duration-300 hover:-translate-y-1 hover:shadow-[0_24px_55px_rgba(0,0,0,0.32)] ${isPrime ? "border-[#d4c39a]/35 hover:border-[#d4c39a]/65" : "border-white/10 hover:border-white/20"}`}
+      className={`group relative min-w-0 rounded-[24px] border bg-[#0a0d14] transition duration-300 hover:-translate-y-1 hover:shadow-[0_24px_55px_rgba(0,0,0,0.32)] ${isPrime ? "border-amber-400/35 hover:border-amber-300/65" : "border-white/10 hover:border-sky-400/35"}`}
     >
       <div className="flex h-full flex-col overflow-hidden rounded-[23px] bg-[#0a0d14]">
         {/* Media carousel (images + videos) → details */}
@@ -544,7 +544,7 @@ function ListingCard({
         <Link to={`/inventory/${project._id}/presentation`} className="block flex-1">
           <div className="p-4 sm:p-5">
             <div className="flex items-start justify-between gap-2">
-              <h2 className="min-w-0 line-clamp-2 font-display text-lg font-semibold leading-snug text-white transition-colors group-hover:text-[#f0e2be]">{project.name}</h2>
+              <h2 className="min-w-0 line-clamp-2 font-display text-lg font-semibold leading-snug text-white transition-colors group-hover:text-sky-100">{project.name}</h2>
               {(() => {
                 const score = project.truviScore ?? project.trustScore;
                 if (typeof score !== "number") return null;
@@ -553,17 +553,17 @@ function ListingCard({
                   <button
                     type="button"
                     onClick={(e) => { e.preventDefault(); e.stopPropagation(); onOpenScore(); }}
-                    className="inline-flex shrink-0 flex-col items-center rounded-xl border border-[#d4c39a]/25 bg-[#d4c39a]/[0.07] px-2.5 py-1.5 leading-none text-[#e7d9b5] transition hover:bg-[#d4c39a]/[0.13]"
+                    className="inline-flex shrink-0 flex-col items-center rounded-xl border border-sky-400/30 bg-sky-500/10 px-2.5 py-1.5 leading-none text-sky-200 transition hover:bg-sky-500/20"
                     title="Truvi Score — tap to see why"
                   >
-                    <span className="text-[8px] font-semibold uppercase tracking-[0.14em] text-[#d4c39a]/75">Truvi Score</span>
+                    <span className="text-[8px] font-semibold uppercase tracking-[0.14em] text-sky-300/80">Truvi Score</span>
                     <span className="mt-0.5 font-display text-sm font-bold text-white">{score}</span>
                   </button>
                 );
               })()}
             </div>
             <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-white/55">
-              <MapPin size={12} className="shrink-0 text-[#d4c39a]" />
+              <MapPin size={12} className="shrink-0 text-sky-300" />
               <span className="min-w-0 truncate">{project.location}, {project.city}{devName ? ` · ${devName}` : ""}</span>
             </p>
 
@@ -600,7 +600,7 @@ function ListingCard({
             target="_blank"
             rel="noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-[#d4c39a]/30 bg-[#d4c39a]/[0.09] py-2.5 text-xs font-semibold text-[#f0e2be] transition hover:border-[#d4c39a]/55 hover:bg-[#d4c39a]/[0.15]"
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[var(--trust)] to-[#2563eb] py-2.5 text-xs font-semibold text-white transition hover:shadow-[0_0_22px_rgba(59,130,246,0.25)]"
           >
             <MessageCircle size={14} /> Contact
           </a>
