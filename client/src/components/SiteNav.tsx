@@ -52,11 +52,12 @@ export type NavLink = { label: string; to: string };
 // Pricing is intentionally NOT here — it's gated behind sign-in and only shown
 // to authenticated roles (see navLinksForRole).
 const NAV_LINKS: NavLink[] = [
+  { label: "Projects", to: "/projects" },
+  { label: "Locations", to: "/map" },
   { label: "Intelligence", to: "/intelligence" },
   { label: "Ask Truvi", to: "/ask-truvi" },
-  { label: "Projects", to: "/projects" },
-  { label: "For Developers", to: "/for-developers" },
-  { label: "About", to: "/about" },
+  { label: "Developers", to: "/for-developers" },
+  { label: "About Truvi", to: "/about" },
   { label: "Investor Club", to: "/investor-club" },
 ];
 
@@ -82,6 +83,7 @@ export function navLinksForRole(user?: Pick<User, "role" | "email"> | null): Nav
       return [
         dash("My Tasks"),
         { label: "Projects", to: "/projects" },
+        { label: "Locations", to: "/map" },
         { label: "For Developers", to: "/for-developers" },
       ];
     case "EMPLOYEE":
@@ -98,6 +100,7 @@ export function navLinksForRole(user?: Pick<User, "role" | "email"> | null): Nav
       return [
         dash("Dashboard"),
         { label: "Projects", to: "/projects" },
+        { label: "Locations", to: "/map" },
         { label: "Intelligence", to: "/intelligence" },
         { label: "Pricing", to: "/pricing" },
         { label: "Ask Truvi", to: "/ask-truvi" },
@@ -106,12 +109,14 @@ export function navLinksForRole(user?: Pick<User, "role" | "email"> | null): Nav
       return [
         dash("Dashboard"),
         { label: "Projects", to: "/projects" },
+        { label: "Locations", to: "/map" },
         { label: "Pricing", to: "/pricing" },
       ];
     case "DEVELOPER":
       return [
         dash("Dashboard"),
         { label: "Projects", to: "/projects" },
+        { label: "Locations", to: "/map" },
         { label: "Pricing", to: "/pricing" },
         { label: "For Developers", to: "/for-developers" },
       ];
@@ -120,6 +125,7 @@ export function navLinksForRole(user?: Pick<User, "role" | "email"> | null): Nav
       return [
         dash("Dashboard"),
         { label: "Projects", to: "/projects" },
+        { label: "Locations", to: "/map" },
         { label: "Intelligence", to: "/intelligence" },
       ];
     default:
@@ -145,7 +151,7 @@ function NavItem({
       to={link.to}
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
-      className={`${className} ${active ? "text-[var(--trust)] after:scale-x-100" : "after:scale-x-0"} relative after:absolute after:-bottom-1 after:left-0 after:hidden after:h-px after:w-full after:origin-left after:bg-[var(--trust)]/75 after:transition-transform lg:after:block`}
+      className={`${className} ${active ? "text-[var(--trust)] after:scale-x-100" : "after:scale-x-0"} relative after:absolute after:-bottom-1 after:left-0 after:hidden after:h-px after:w-full after:origin-left after:bg-[var(--trust)]/75 after:transition-transform md:after:block`}
     >
       {link.label}
     </Link>
@@ -228,7 +234,15 @@ export function SiteNav({ global = false, hideBack = false, transparent = false 
         </div>
 
         {/* Desktop links — centered so the bar stays balanced whatever the count */}
-        <nav className="hidden min-w-0 flex-1 items-center justify-center gap-2 text-[9px] uppercase tracking-[0.06em] text-muted-foreground lg:flex xl:gap-3 xl:text-[10px] xl:tracking-[0.08em] 2xl:gap-4 2xl:text-[11px] 2xl:tracking-[0.1em]">
+        {/* At narrower laptop / high-zoom widths, keep the main destinations
+            visible and leave secondary links in the menu instead of hiding all
+            navigation behind the hamburger. */}
+        <nav aria-label="Primary navigation" className="hidden min-w-0 flex-1 items-center justify-center gap-2 text-[9px] uppercase tracking-[0.04em] text-muted-foreground md:flex xl:hidden">
+          {visibleLinks.slice(0, 3).map((link) => (
+            <NavItem key={link.label} link={link} onNavigate={close} className="shrink-0 whitespace-nowrap transition-colors hover:text-foreground" />
+          ))}
+        </nav>
+        <nav aria-label="Primary navigation" className="hidden min-w-0 flex-1 items-center justify-center gap-1 text-[9px] uppercase tracking-[0.045em] text-muted-foreground xl:flex 2xl:gap-2 2xl:text-[11px] 2xl:tracking-[0.08em]">
           {visibleLinks.map((link) => (
             <NavItem key={link.label} link={link} onNavigate={close} className="shrink-0 whitespace-nowrap transition-colors hover:text-foreground" />
           ))}
@@ -244,7 +258,7 @@ export function SiteNav({ global = false, hideBack = false, transparent = false 
             whileTap={{ scale: 0.96 }}
             /* Hidden on phones to keep the bar uncluttered — WhatsApp is in the
                mobile menu below. Shown from sm up. */
-            className="hidden items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold transition-all sm:flex sm:px-4"
+            className="hidden items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold transition-all xl:flex xl:px-4"
             style={{
               background: "rgba(59,130,246,0.12)",
               border: "1px solid rgba(59,130,246,0.45)",
@@ -265,7 +279,7 @@ export function SiteNav({ global = false, hideBack = false, transparent = false 
             onClick={() => setOpen((o) => !o)}
             aria-label={open ? "Close menu" : "Open menu"}
             aria-expanded={open}
-            className="grid size-9 shrink-0 place-items-center rounded-full border border-white/15 text-foreground/90 transition hover:bg-white/10 lg:hidden"
+            className="grid size-9 shrink-0 place-items-center rounded-full border border-white/15 text-foreground/90 transition hover:bg-white/10 xl:hidden"
           >
             {open ? <X size={17} /> : <Menu size={17} />}
           </button>
@@ -282,14 +296,14 @@ export function SiteNav({ global = false, hideBack = false, transparent = false 
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={close}
-              className="fixed inset-0 -z-10 bg-black/60 backdrop-blur-sm lg:hidden"
+              className="fixed inset-0 -z-10 bg-black/60 backdrop-blur-sm xl:hidden"
             />
             <motion.nav
               initial={{ opacity: 0, y: -8, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8, scale: 0.98 }}
               transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              className="truvi-global-nav-mobile mx-auto mt-2 flex max-w-[1096px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0a0d14]/95 shadow-2xl shadow-black/50 backdrop-blur-xl lg:hidden"
+              className="truvi-global-nav-mobile mx-auto mt-2 flex max-w-[1096px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0a0d14]/95 shadow-2xl shadow-black/50 backdrop-blur-xl xl:hidden"
             >
               {/* Drop the dashboard entry here — the auth section below renders
                   a richer "My {role} Dashboard" link, so we avoid duplicating it. */}

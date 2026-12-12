@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   Search, Star, ShieldCheck, MapPin, ArrowRight, Heart,
   MessageCircle, SlidersHorizontal, X, Eye, Navigation, Plus,
+  Building2, LayoutGrid, List, Ruler,
 } from "lucide-react";
 import VisitorGateModal from "@/components/VisitorGateModal";
 import ListingIntelligence from "@/components/ListingIntelligence";
@@ -90,6 +91,15 @@ export default function InventoryPage() {
   const [projects, setProjects] = useState<Project[]>(() => peekInventory() ?? []);
   const [search, setSearch] = useState(() => params.get("q") ?? "");
   const [sort, setSort] = useState<SortKey>("RECOMMENDED");
+  const [cityFilter, setCityFilter] = useState("");
+  const [developerFilter, setDeveloperFilter] = useState("");
+  const [availabilityFilter, setAvailabilityFilter] = useState<"ALL" | "AVAILABLE" | "SOLD_OUT">("ALL");
+  const [minBudget, setMinBudget] = useState("");
+  const [maxBudget, setMaxBudget] = useState("");
+  const [minSize, setMinSize] = useState("");
+  const [maxSize, setMaxSize] = useState("");
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const [viewMode, setViewMode] = useState<"GRID" | "LIST">("GRID");
   const [nearMe, setNearMe] = useState(params.get("near") === "1");
   const [loading, setLoading] = useState(() => peekInventory() === null);
   const [showGate, setShowGate] = useState(false);
@@ -212,10 +222,48 @@ export default function InventoryPage() {
   // The Truvi Score shown on each card (falls back to the legacy trust_score).
   const scoreOf = (p: Project) => (p as { truviScore?: number }).truviScore ?? p.trustScore ?? 0;
 
+  const cities = useMemo(
+    () => [...new Set(projects.map((project) => project.city?.trim()).filter((city): city is string => !!city))]
+      .sort((a, b) => a.localeCompare(b)),
+    [projects],
+  );
+  const developers = useMemo(() => {
+    const byId = new Map<string, string>();
+    for (const project of projects) {
+      if (project.developerId && typeof project.developerId === "object" && project.developerId.name) {
+        byId.set(project.developerId._id, project.developerId.name);
+      }
+    }
+    return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [projects]);
+  const activeFilterCount = [cityFilter, developerFilter, availabilityFilter !== "ALL", minBudget, maxBudget, minSize, maxSize]
+    .filter(Boolean).length;
+
   const results = useMemo(() => {
     const q = search.trim().toLowerCase();
     let list = projects.filter((p) => {
       if (q && !(p.name.toLowerCase().includes(q) || p.city.toLowerCase().includes(q) || p.location.toLowerCase().includes(q))) return false;
+      if (cityFilter && p.city.toLowerCase() !== cityFilter.toLowerCase()) return false;
+      if (developerFilter && (typeof p.developerId !== "object" || !p.developerId || p.developerId._id !== developerFilter)) return false;
+      if (availabilityFilter !== "ALL" && p.availabilityStatus !== availabilityFilter) return false;
+      const projectMinPrice = p.minPrice ?? (p.minRate ? p.minRate * 1000 : null);
+      const projectMaxPrice = p.maxPrice ?? projectMinPrice;
+      if (minBudget) {
+        const threshold = Number(minBudget);
+        if (!Number.isFinite(threshold) || projectMaxPrice === null || projectMaxPrice < threshold) return false;
+      }
+      if (maxBudget) {
+        const threshold = Number(maxBudget);
+        if (!Number.isFinite(threshold) || projectMinPrice === null || projectMinPrice > threshold) return false;
+      }
+      if (minSize) {
+        const threshold = Number(minSize);
+        if (!Number.isFinite(threshold) || p.maxAreaSqft == null || p.maxAreaSqft < threshold) return false;
+      }
+      if (maxSize) {
+        const threshold = Number(maxSize);
+        if (!Number.isFinite(threshold) || p.minAreaSqft == null || p.minAreaSqft > threshold) return false;
+      }
       if (category === "SAVED") return saved.has(p._id);
       return matchesCategory(p.projectType, category);
     });
@@ -233,7 +281,17 @@ export default function InventoryPage() {
       return scoreOf(b) - scoreOf(a);
     });
     return list;
-  }, [projects, search, category, sort, saved, nearMe, coords]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [projects, search, category, sort, saved, nearMe, coords, cityFilter, developerFilter, availabilityFilter, minBudget, maxBudget, minSize, maxSize]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function clearFilters() {
+    setCityFilter("");
+    setDeveloperFilter("");
+    setAvailabilityFilter("ALL");
+    setMinBudget("");
+    setMaxBudget("");
+    setMinSize("");
+    setMaxSize("");
+  }
 
   return (
     <>
@@ -249,13 +307,13 @@ export default function InventoryPage() {
             <div className="grid items-end gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:gap-12">
               <div className="max-w-2xl">
                 <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.3em] text-sky-300 sm:text-xs">
-                  <span className="h-px w-8 bg-sky-300/70" /> Truvi verified collection
+                  <span className="h-px w-8 bg-sky-300/70" /> Truvi project collection
                 </p>
                 <h1 className="mt-4 max-w-2xl font-display text-[2.65rem] font-medium leading-[1.04] tracking-[-0.035em] text-white sm:text-5xl lg:text-[3.7rem]">
                   Find a place <span className="text-gradient-trust">worth owning.</span>
                 </h1>
                 <p className="mt-4 max-w-xl text-sm leading-6 text-white/65 sm:text-base sm:leading-7">
-                  Explore considered projects with verified details, live availability, and a real team ready to help.
+                  Explore project details, listed prices, live availability where provided, and a real team ready to help.
                 </p>
               </div>
 
@@ -314,6 +372,72 @@ export default function InventoryPage() {
             </div>
           </nav>
 
+          <section aria-label="Filter projects" className="mt-5 rounded-[22px] border border-white/10 bg-[#0b0f16]/90 p-4 sm:p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/40">Find the right fit</p>
+                <p className="mt-1 text-xs text-white/60">Filter live Truvi project data by location, price and availability.</p>
+              </div>
+              <div className="flex items-center gap-3">
+                {activeFilterCount > 0 && <button type="button" onClick={clearFilters} className="text-xs font-medium text-sky-200 transition hover:text-white">Clear {activeFilterCount} filter{activeFilterCount === 1 ? "" : "s"}</button>}
+                <button
+                  type="button"
+                  aria-expanded={showMoreFilters}
+                  aria-controls="project-more-filters"
+                  onClick={() => setShowMoreFilters((current) => !current)}
+                  className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.035] px-3.5 py-2 text-xs font-semibold text-white/80 transition hover:border-white/20 hover:bg-white/[0.07]"
+                >
+                  <SlidersHorizontal size={14} /> {showMoreFilters ? "Fewer filters" : "More filters"}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+              <label className="block">
+                <span className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-medium uppercase tracking-[0.12em] text-white/45"><MapPin size={12} /> City</span>
+                <select value={cityFilter} onChange={(event) => setCityFilter(event.target.value)} aria-label="Filter by city" className="h-11 w-full rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none transition focus:border-sky-400/60 [&>option]:bg-[#0a0d14]">
+                  <option value="">All cities</option>
+                  {cities.map((city) => <option key={city} value={city}>{city}</option>)}
+                </select>
+              </label>
+              <fieldset className="min-w-0">
+                <legend className="mb-1.5 px-1 text-[10px] font-medium uppercase tracking-[0.12em] text-white/45">Budget (₹)</legend>
+                <div className="flex gap-2">
+                  <input type="number" min="0" inputMode="numeric" aria-label="Minimum budget in rupees" placeholder="Min" value={minBudget} onChange={(event) => setMinBudget(event.target.value)} className="h-11 min-w-0 w-1/2 rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-sky-400/60" />
+                  <input type="number" min="0" inputMode="numeric" aria-label="Maximum budget in rupees" placeholder="Max" value={maxBudget} onChange={(event) => setMaxBudget(event.target.value)} className="h-11 min-w-0 w-1/2 rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-sky-400/60" />
+                </div>
+              </fieldset>
+              <label className="block">
+                <span className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-medium uppercase tracking-[0.12em] text-white/45"><ShieldCheck size={12} /> Availability</span>
+                <select value={availabilityFilter} onChange={(event) => setAvailabilityFilter(event.target.value as "ALL" | "AVAILABLE" | "SOLD_OUT")} aria-label="Filter by availability" className="h-11 w-full rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none transition focus:border-sky-400/60 [&>option]:bg-[#0a0d14]">
+                  <option value="ALL">All availability</option>
+                  <option value="AVAILABLE">Available projects</option>
+                  <option value="SOLD_OUT">Sold out</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-medium uppercase tracking-[0.12em] text-white/45"><Building2 size={12} /> Developer</span>
+                <select value={developerFilter} onChange={(event) => setDeveloperFilter(event.target.value)} aria-label="Filter by developer" className="h-11 w-full rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none transition focus:border-sky-400/60 [&>option]:bg-[#0a0d14]">
+                  <option value="">All developers</option>
+                  {developers.map((developer) => <option key={developer.id} value={developer.id}>{developer.name}</option>)}
+                </select>
+              </label>
+            </div>
+
+            {showMoreFilters && (
+              <div id="project-more-filters" className="mt-3 grid gap-2.5 border-t border-white/[0.08] pt-3 sm:grid-cols-2">
+                <fieldset className="min-w-0">
+                  <legend className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-medium uppercase tracking-[0.12em] text-white/45"><Ruler size={12} /> Project size (sq ft)</legend>
+                  <div className="flex gap-2">
+                    <input type="number" min="0" inputMode="numeric" aria-label="Minimum project size in square feet" placeholder="Min sq ft" value={minSize} onChange={(event) => setMinSize(event.target.value)} className="h-11 min-w-0 w-1/2 rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-sky-400/60" />
+                    <input type="number" min="0" inputMode="numeric" aria-label="Maximum project size in square feet" placeholder="Max sq ft" value={maxSize} onChange={(event) => setMaxSize(event.target.value)} className="h-11 min-w-0 w-1/2 rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-sky-400/60" />
+                  </div>
+                  <p className="mt-1.5 px-1 text-[11px] text-white/40">Uses unit sizes entered for each project.</p>
+                </fieldset>
+              </div>
+            )}
+          </section>
+
           <section className="mt-6" aria-label="Property results">
             <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-4">
               <div>
@@ -328,20 +452,19 @@ export default function InventoryPage() {
                   {search.trim() ? ` for “${search.trim()}”` : ""}
                 </p>
               </div>
-              <label className="inline-flex h-11 items-center gap-2 rounded-full border border-white/12 bg-white/[0.035] px-4 text-xs text-white/75 transition focus-within:border-white/20">
-                <SlidersHorizontal size={14} aria-hidden="true" className="text-white/50" />
-                <span className="sr-only">Sort properties</span>
-                <select
-                  id="inventory-sort-select"
-                  name="sort"
-                  aria-label="Sort properties"
-                  value={sort}
-                  onChange={(e) => setSort(e.target.value as SortKey)}
-                  className="bg-transparent outline-none [&>option]:bg-[#0a0d14]"
-                >
-                  {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-                </select>
-              </label>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex h-11 items-center gap-2 rounded-full border border-white/12 bg-white/[0.035] px-4 text-xs text-white/75 transition focus-within:border-white/20">
+                  <SlidersHorizontal size={14} aria-hidden="true" className="text-white/50" />
+                  <span className="sr-only">Sort properties</span>
+                  <select id="inventory-sort-select" name="sort" aria-label="Sort properties" value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="bg-transparent outline-none [&>option]:bg-[#0a0d14]">
+                    {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                  </select>
+                </label>
+                <div role="group" aria-label="Project display" className="flex h-11 items-center rounded-full border border-white/12 bg-white/[0.035] p-1">
+                  <button type="button" onClick={() => setViewMode("GRID")} aria-label="Grid view" aria-pressed={viewMode === "GRID"} className={`grid size-9 place-items-center rounded-full transition ${viewMode === "GRID" ? "bg-[var(--trust)] text-white" : "text-white/50 hover:text-white"}`}><LayoutGrid size={15} /></button>
+                  <button type="button" onClick={() => setViewMode("LIST")} aria-label="List view" aria-pressed={viewMode === "LIST"} className={`grid size-9 place-items-center rounded-full transition ${viewMode === "LIST" ? "bg-[var(--trust)] text-white" : "text-white/50 hover:text-white"}`}><List size={16} /></button>
+                </div>
+              </div>
             </div>
 
             {loading ? (
@@ -356,16 +479,17 @@ export default function InventoryPage() {
                     ? user ? "Save a property with the heart button and it will appear here." : "Sign in to keep a private shortlist of properties you like."
                     : "Try another location or clear your search to see more of the collection."}
                 </p>
-                {search && <button onClick={() => setSearch("")} className="mt-5 rounded-full border border-sky-400/35 px-4 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/10">Clear search</button>}
+                {(search || activeFilterCount > 0 || category !== "ALL") && <button onClick={() => { setSearch(""); clearFilters(); selectCategory("ALL"); }} className="mt-5 rounded-full border border-sky-400/35 px-4 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/10">Clear filters</button>}
               </div>
             ) : (
               <>
                 <h2 className="sr-only">Property listings</h2>
-                <div className="mt-5 grid items-stretch gap-5 sm:grid-cols-2 xl:grid-cols-3 xl:gap-6">
+                <div className={`mt-5 grid items-stretch gap-5 xl:gap-6 ${viewMode === "GRID" ? "sm:grid-cols-2 xl:grid-cols-3" : "grid-cols-1"}`}>
                   {results.map((project) => (
                     <ListingCard
                       key={project._id}
                       project={project}
+                      viewMode={viewMode}
                       isPrime={!!project.isPrimeListing}
                       saved={saved.has(project._id)}
                       onToggleSaved={() => toggleSaved(project._id)}
@@ -451,9 +575,10 @@ function priceBadge(project: Project): string {
 }
 
 function ListingCard({
-  project, isPrime, saved, onToggleSaved, onOpenScore, offer, onOpenOffer, onAddLead,
+  project, isPrime, saved, onToggleSaved, onOpenScore, offer, onOpenOffer, onAddLead, viewMode,
 }: {
   project: Project;
+  viewMode: "GRID" | "LIST";
   isPrime: boolean;
   saved: boolean;
   onToggleSaved: () => void;
@@ -480,16 +605,16 @@ function ListingCard({
 
   return (
     <div
-      className="group relative min-w-0 rounded-[22px] p-px transition-transform duration-300 hover:-translate-y-1 hover:shadow-[0_24px_55px_rgba(0,0,0,0.32)]"
+      className={`group relative min-w-0 rounded-[22px] p-px transition-transform duration-300 hover:-translate-y-1 hover:shadow-[0_24px_55px_rgba(0,0,0,0.32)] ${viewMode === "LIST" ? "sm:flex" : ""}`}
       style={{
         background: isPrime
           ? "linear-gradient(160deg, rgba(251,191,36,0.65), rgba(251,191,36,0.12) 45%, rgba(255,255,255,0.06) 85%)"
           : "linear-gradient(160deg, rgba(255,255,255,0.18), rgba(59,130,246,0.18) 45%, rgba(255,255,255,0.04) 85%)",
       }}
     >
-      <div className="flex h-full flex-col overflow-hidden rounded-[21px] bg-[#0a0d14]">
+      <div className={`flex h-full flex-col overflow-hidden rounded-[21px] bg-[#0a0d14] ${viewMode === "LIST" ? "sm:flex-row" : ""}`}>
         {/* Media carousel (images + videos) → details */}
-        <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#111720]">
+        <div className={`relative w-full overflow-hidden bg-[#111720] ${viewMode === "LIST" ? "aspect-[16/10] sm:aspect-auto sm:min-h-[250px] sm:w-[34%] sm:shrink-0" : "aspect-[16/10]"}`}>
           <MediaCarousel
             media={project.media}
             fallback={project.coverImageUrl}
@@ -543,7 +668,7 @@ function ListingCard({
         </div>
 
         {/* Body → details */}
-        <Link to={`/projects/${project._id}/presentation`} className="block flex-1">
+        <Link to={`/projects/${project._id}/presentation`} className={`block flex-1 ${viewMode === "LIST" ? "sm:min-w-0" : ""}`}>
           <div className="p-4 sm:p-5">
             <div className="flex items-start justify-between gap-2">
               <h2 className="min-w-0 line-clamp-2 font-display text-lg font-semibold leading-snug text-white">{project.name}</h2>
@@ -596,7 +721,7 @@ function ListingCard({
         </Link>
 
         {/* Actions row */}
-        <div className="mt-auto flex items-center gap-2 border-t border-white/[0.08] p-3.5">
+        <div className={`mt-auto flex items-center gap-2 border-t border-white/[0.08] p-3.5 ${viewMode === "LIST" ? "sm:w-40 sm:shrink-0 sm:flex-col sm:items-stretch sm:justify-center sm:border-l sm:border-t-0" : ""}`}>
           <a
             href={`https://wa.me/${WA_NUMBER}?text=${waText}`}
             target="_blank"

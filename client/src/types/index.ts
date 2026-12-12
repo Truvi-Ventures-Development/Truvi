@@ -250,6 +250,9 @@ export interface Project {
   minPrice?: number | null;
   maxPrice?: number | null;
   minRate?: number | null;
+  /** Unit size range in square feet, aggregated from the live project inventory. */
+  minAreaSqft?: number | null;
+  maxAreaSqft?: number | null;
   // Verified gallery media for the card carousel (images first, then videos).
   media?: { url: string; type: "image" | "video" }[];
 }
