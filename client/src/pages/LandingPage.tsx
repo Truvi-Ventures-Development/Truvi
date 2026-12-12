@@ -1,7 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { ShieldCheck, BarChart3, MapPin, TrendingUp, PlayCircle } from "lucide-react";
+import { ShieldCheck, BarChart3, MapPin, TrendingUp, PlayCircle, Search } from "lucide-react";
 import { SiteNav } from "@/components/SiteNav";
 import { TruviMark } from "@/components/TruviMark";
 import { VideoBand } from "@/components/landing/VideoBand";
@@ -635,7 +635,7 @@ function DemoPropertyCard({ s }: { s: Showcase }) {
         </div>
 
         <div className="border-t border-white/10 px-6 py-4 text-center">
-          <GlowButton to="/inventory">View Full Property Intelligence</GlowButton>
+          <GlowButton to="/projects">View Full Property Intelligence</GlowButton>
         </div>
       </div>
     </div>
@@ -845,7 +845,7 @@ function LiveProjectsShowcase() {
           </Reveal>
           <Reveal delay={0.25}>
             <div className="mt-7">
-              <GlowButton to="/inventory">View All Projects</GlowButton>
+              <GlowButton to="/projects">View All Projects</GlowButton>
             </div>
           </Reveal>
         </div>
@@ -853,7 +853,7 @@ function LiveProjectsShowcase() {
         <div className="homepage-projects-track w-full">
         {items.map((p, i) => (
           <Reveal key={p._id} delay={i * 0.06}>
-            <Link to={`/inventory/${p._id}/presentation`} className="homepage-project-card group block h-full overflow-hidden rounded-2xl glass transition hover:border-white/20">
+            <Link to={`/projects/${p._id}/presentation`} className="homepage-project-card group block h-full overflow-hidden rounded-2xl glass transition hover:border-white/20">
               <div className="relative h-32 overflow-hidden bg-gradient-to-br from-violet-600/25 via-sky-600/15 to-transparent">
                 {p.coverImageUrl ? (
                   <img src={p.coverImageUrl} alt={p.name} loading="lazy" decoding="async" className="h-full w-full object-cover transition-opacity duration-300 group-hover:opacity-95" />
@@ -891,12 +891,20 @@ export default function LandingPage() {
   const showcase = useShowcase();
   const publicStats = usePublicStats();
   const { hash } = useLocation();
+  const navigate = useNavigate();
+  const [projectSearch, setProjectSearch] = useState("");
   // The "Enroll a Developer — earn 2%" banner shows to every signed-in user
   // except Admin/Founder (who have full oversight and don't refer).
   const bannerUser = useAuthStore((s) => s.user);
   const showEnrollBanner = !!bannerUser && bannerUser.role !== "ADMIN";
   // "For Developers" section: shown to everyone EXCEPT signed-in buyers and CPs.
   const showDeveloperSection = !bannerUser || (bannerUser.role !== "BUYER" && bannerUser.role !== "CP");
+
+  function searchProjects(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const term = projectSearch.trim();
+    navigate(term ? `/projects?q=${encodeURIComponent(term)}` : "/projects");
+  }
 
   // Arriving from another page with a hash (e.g. /#ask-truvi) — scroll to it
   useEffect(() => {
@@ -1035,7 +1043,7 @@ export default function LandingPage() {
             </Reveal>
             <Reveal delay={0.4}>
               <div className="mt-6 flex flex-wrap items-center gap-3">
-                <GlowButton to="/inventory">Explore Projects</GlowButton>
+                <GlowButton to="/projects">Explore Projects</GlowButton>
                 <button
                   type="button"
                   onClick={scrollToHomepageDemo}
@@ -1045,6 +1053,23 @@ export default function LandingPage() {
                   Watch Demo
                 </button>
               </div>
+            </Reveal>
+            <Reveal delay={0.48}>
+              <form onSubmit={searchProjects} className="mt-4 flex max-w-[550px] items-center gap-2 rounded-full border border-white/15 bg-[#080b12]/75 p-1.5 pl-4 shadow-[0_18px_55px_-34px_rgba(59,130,246,0.6)] backdrop-blur-xl">
+                <Search size={17} className="shrink-0 text-sky-200" aria-hidden="true" />
+                <label htmlFor="homepage-project-search" className="sr-only">Search projects by name or city</label>
+                <input
+                  id="homepage-project-search"
+                  type="search"
+                  value={projectSearch}
+                  onChange={(event) => setProjectSearch(event.target.value)}
+                  placeholder="Project, city or neighbourhood"
+                  className="h-10 min-w-0 flex-1 bg-transparent text-sm text-white outline-none placeholder:text-white/45"
+                />
+                <button type="submit" className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-[var(--trust)] px-4 text-xs font-semibold text-white transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-200/60">
+                  Search <span className="hidden sm:inline">projects</span>
+                </button>
+              </form>
             </Reveal>
           </div>
 
@@ -1577,7 +1602,7 @@ export default function LandingPage() {
             <div className="mt-7 flex flex-wrap items-center gap-3">
               <GlowButton to="/signup">Get Started</GlowButton>
               <GlowButton variant="ghost" onClick={openAskTruvi}>Ask Truvi</GlowButton>
-              <GlowButton variant="ghost" to="/inventory">Analyse a Property</GlowButton>
+              <GlowButton variant="ghost" to="/projects">Analyse a Property</GlowButton>
             </div>
             <p className="mt-8 border-t border-white/15 pt-5 text-sm text-slate-300">
               Don't search for property. <span className="font-semibold text-white">Understand it.</span>

@@ -240,12 +240,12 @@ export default function BuyerDashboardPage() {
               Browse Habitat
             </Button>
           </Link>
-          <Link to="/inventory">
+          <Link to="/projects">
             <Button
               size="sm"
             >
               <PlusCircle size={15} className="mr-1.5" />
-              Browse Inventory
+              Browse Projects
             </Button>
           </Link>
         </div>
@@ -493,8 +493,8 @@ function SavedEmptyState() {
       <span className="text-4xl">🏠</span>
       <p className="mt-4 text-base font-medium text-foreground/90">No saved properties yet</p>
       <p className="mt-1 text-sm text-muted-foreground">Browse and tap ♥ to save ones you love.</p>
-      <Link to="/inventory" className="mt-5">
-        <Button size="sm">Browse Inventory</Button>
+      <Link to="/projects" className="mt-5">
+        <Button size="sm">Browse Projects</Button>
       </Link>
     </div>
   );
@@ -519,8 +519,8 @@ function VisitsTab({
         <span className="text-4xl">📅</span>
         <p className="mt-4 text-base font-medium text-foreground/90">No site visits yet</p>
         <p className="mt-1 text-sm text-muted-foreground">Request one from any property card.</p>
-        <Link to="/inventory" className="mt-5">
-          <Button size="sm">Browse Inventory</Button>
+        <Link to="/projects" className="mt-5">
+          <Button size="sm">Browse Projects</Button>
         </Link>
       </div>
     );

@@ -105,7 +105,7 @@ export default function ProjectsMapPage() {
              ${p.unitCount ? `${p.unitCount} units · ` : ""}
              ${(p.viewCount ?? 0).toLocaleString("en-IN")} views
            </span><br/>
-           <a href="/inventory/${p._id}/presentation" style="font-size:11px;color:#38BDF8">Open project →</a>
+           <a href="/projects/${p._id}/presentation" style="font-size:11px;color:#38BDF8">Open project →</a>
          </div>`,
       );
     }
@@ -122,7 +122,7 @@ export default function ProjectsMapPage() {
               <MapIcon size={22} className="text-emerald-300" /> Project Map
             </h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Live map of verified inventory — marker size &amp; colour show the selected metric.
+              Live map of verified projects — marker size &amp; colour show the selected metric.
             </p>
           </div>
           <div className="flex gap-1 rounded-full border border-white/10 bg-white/5 p-0.5">
@@ -163,7 +163,7 @@ export default function ProjectsMapPage() {
         ) : (
           <p className="mt-3 text-xs text-muted-foreground">
             {pinned.length} of {projects.length} live project{projects.length === 1 ? "" : "s"} pinned ·{" "}
-            <Link to="/inventory" className="text-sky-300 hover:underline">Browse as listings →</Link>
+            <Link to="/projects" className="text-sky-300 hover:underline">Browse all projects →</Link>
           </p>
         )}
       </main>

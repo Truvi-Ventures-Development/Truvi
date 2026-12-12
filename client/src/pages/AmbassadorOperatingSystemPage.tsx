@@ -454,7 +454,7 @@ export default function AmbassadorOperatingSystemPage() {
             ["New enquiries",leadSummary.new],["Contacted",leadSummary.contacted],["Site visit",leadSummary.siteVisit],["Booking",leadSummary.booking],["Registered/completed",leadSummary.registered],["Lost",leadSummary.lost],
           ].map(([label,value])=><MiniMetric key={String(label)} label={String(label)} value={String(value)} />)}</div>
           <p className="mt-3 text-xs text-muted-foreground">Counts show your submitted leads only. Booking and registration are not assumed from task or referral activity.</p>
-          <Link className="mt-4 inline-flex text-sm text-sky-300 hover:text-sky-200" to="/inventory">Explore approved inventory →</Link>
+          <Link className="mt-4 inline-flex text-sm text-sky-300 hover:text-sky-200" to="/projects">Explore approved projects →</Link>
         </Card>
         <Card className="border-white/10 bg-white/[0.035] p-5">
           <h2 className="mb-1 flex items-center gap-2 text-lg font-semibold"><Wallet className="text-sky-300" /> My Incentives & Payouts</h2><p className="mb-4 text-sm text-muted-foreground">Only verified, policy-eligible sales appear here. Estimated or unapproved rewards are not earnings.</p>

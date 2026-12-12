@@ -136,8 +136,17 @@ function NavItem({
   onNavigate: () => void;
   className: string;
 }) {
+  const { pathname } = useLocation();
+  const isProjectLink = link.to === "/projects";
+  const active = pathname === link.to || pathname.startsWith(`${link.to}/`) ||
+    (isProjectLink && (pathname === "/inventory" || pathname.startsWith("/inventory/")));
   return (
-    <Link to={link.to} onClick={onNavigate} className={className}>
+    <Link
+      to={link.to}
+      onClick={onNavigate}
+      aria-current={active ? "page" : undefined}
+      className={`${className} ${active ? "text-[var(--trust)] after:scale-x-100" : "after:scale-x-0"} relative after:absolute after:-bottom-1 after:left-0 after:hidden after:h-px after:w-full after:origin-left after:bg-[var(--trust)]/75 after:transition-transform xl:after:block`}
+    >
       {link.label}
     </Link>
   );
