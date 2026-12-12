@@ -30,6 +30,7 @@ type SiteVisit = { _id: string; leadId?: string; projectId: string | { _id: stri
 type Attendance = { _id: string; attendanceDate: string; status: string; checkInAt?: string | null; checkOutAt?: string | null; workingMinutes?: number | null };
 type Salary = { _id: string; monthKey: string; grossSalary: number; allowances: number; deductions: number; netPayable: number; status: string; paymentDate?: string | null; paymentReference?: string | null };
 type Notice = { _id: string; title?: string; message: string; isRead: boolean; createdAt: string; type?: string; data?: { href?: string; [key: string]: unknown } };
+type WebsiteCall = { id: string; leadName?: string | null; projectName?: string | null; status: string; startedAt?: string | null; endedAt?: string | null; durationSec?: number | null; createdAt?: string | null };
 const money = (n: number) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n);
 const fmtDate = (s?: string | null) => s ? new Date(s).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 const fmtDateTime = (s?: string | null) => s ? new Date(s).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
@@ -119,6 +120,9 @@ export default function EmployeeDashboardPage() {
   const [notices, setNotices] = useState<Notice[]>([]);
   const [loading, setLoading] = useState(true);
   const [callCount, setCallCount] = useState(0);
+  const [websiteCalls, setWebsiteCalls] = useState<WebsiteCall[]>([]);
+  const [websiteCallsLoading, setWebsiteCallsLoading] = useState(false);
+  const [websiteCallsError, setWebsiteCallsError] = useState("");
   const [busy, setBusy] = useState(false);
   const [taskForm, setTaskForm] = useState({ title:"", description:"", priority:"MEDIUM", deadlineAt:"", estimatedMinutes:"" });
   const [showTaskForm, setShowTaskForm] = useState(false);
@@ -148,6 +152,19 @@ export default function EmployeeDashboardPage() {
   const [crmActivities, setCrmActivities] = useState<any[]>([]);
   const [crmNote, setCrmNote] = useState("");
   const [crmActType, setCrmActType] = useState<"CALL" | "WHATSAPP" | "NOTE">("CALL");
+
+  const loadWebsiteCalls = useCallback(async () => {
+    setWebsiteCallsLoading(true);
+    setWebsiteCallsError("");
+    try {
+      const response = await api.get("/employee/calls");
+      setWebsiteCalls(response.data.calls ?? []);
+    } catch (err: any) {
+      setWebsiteCallsError(err?.response?.data?.error || "Could not load your website call history.");
+    } finally {
+      setWebsiteCallsLoading(false);
+    }
+  }, []);
 
   // Mobile Lead Creation Modal State
   const [showAddLeadModal, setShowAddLeadModal] = useState(false);
@@ -253,6 +270,10 @@ export default function EmployeeDashboardPage() {
     }
   }, [tab, loadCrmLeads]);
 
+  useEffect(() => {
+    if (tab === "telecalling") void loadWebsiteCalls();
+  }, [tab, loadWebsiteCalls]);
+
   async function updateCrmLeadStage(leadId: string, newStatus: string) {
     try {
       await api.patch(`/buyer-crm/admin/leads/${leadId}`, { status: newStatus });
@@ -272,6 +293,7 @@ export default function EmployeeDashboardPage() {
       toast.error(err?.response?.data?.error || "Could not start the call.");
     } finally {
       setDialingCrmLeadId(null);
+      void loadWebsiteCalls();
     }
   }
 
@@ -2215,6 +2237,12 @@ export default function EmployeeDashboardPage() {
             <button className="self-end rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">Save call activity</button>
           </form></Panel>
           <Panel title="Schedule a follow-up"><form onSubmit={addFollowUp} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><Select label="Buyer lead" required value={followupForm.leadId} onChange={(v)=>setFollowupForm((s)=>({...s,leadId:v}))} options={[{value:"",label:"Choose buyer"},...leads.map((l)=>({value:l._id,label:`${l.clientName} · ${l.clientPhone}`}))]}/><Input label="Due date/time" required type="datetime-local" value={followupForm.dueAt} onChange={(v)=>setFollowupForm((s)=>({...s,dueAt:v}))}/><Select label="Channel" value={followupForm.channel} onChange={(v)=>setFollowupForm((s)=>({...s,channel:v}))} options={["CALL","WHATSAPP","EMAIL","MEETING"].map((v)=>({value:v,label:v}))}/><Input label="Notes" value={followupForm.note} onChange={(v)=>setFollowupForm((s)=>({...s,note:v}))}/><button className="w-fit rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">Schedule follow-up</button></form></Panel>
+          <Panel title="Website call history" note="Your 100 most recent website call attempts are listed here. Admins can review the shared call log. Phone numbers are not shown in this history.">
+            {websiteCallsLoading ? <div className="flex items-center gap-2 py-6 text-sm text-muted-foreground"><RefreshCw size={15} className="animate-spin"/>Loading call history…</div>
+              : websiteCallsError ? <p className="py-4 text-sm text-rose-300">{websiteCallsError}</p>
+              : websiteCalls.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No website calls have been placed yet.</p>
+              : <div className="overflow-x-auto"><table className="w-full min-w-[620px] text-left text-sm"><thead className="text-xs text-muted-foreground"><tr><th className="p-3">Buyer</th><th className="p-3">Project</th><th className="p-3">Status</th><th className="p-3">Duration</th><th className="p-3">Started</th></tr></thead><tbody>{websiteCalls.map((call)=><tr key={call.id} className="border-t border-white/10"><td className="p-3">{call.leadName || "Buyer"}</td><td className="p-3">{call.projectName || "—"}</td><td className="p-3"><Badge value={call.status}/></td><td className="p-3">{call.durationSec == null ? "—" : `${Math.floor(call.durationSec / 60)}m ${call.durationSec % 60}s`}</td><td className="p-3">{fmtDateTime(call.startedAt || call.createdAt)}</td></tr>)}</tbody></table></div>}
+          </Panel>
         </div>}
 
         {tab==="projects" && canSubmitProjects && <div className="space-y-4">

@@ -27,6 +27,10 @@ export default function ProfileSettingsModal({ open, onClose }: { open: boolean;
   const [avatarUrl, setAvatarUrl] = useState("");
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [phoneDraft, setPhoneDraft] = useState("");
+  const [phoneOtp, setPhoneOtp] = useState("");
+  const [phoneChangeRequested, setPhoneChangeRequested] = useState(false);
+  const [phoneSaving, setPhoneSaving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   useBodyScrollLock(open); // don't scroll the page behind the modal
 
@@ -35,6 +39,9 @@ export default function ProfileSettingsModal({ open, onClose }: { open: boolean;
       setName(user?.name ?? "");
       setBio(user?.bio ?? "");
       setAvatarUrl(user?.avatarUrl ?? "");
+      setPhoneDraft("");
+      setPhoneOtp("");
+      setPhoneChangeRequested(false);
     }
   }, [open, user]);
 
@@ -86,6 +93,39 @@ export default function ProfileSettingsModal({ open, onClose }: { open: boolean;
     }
   }
 
+  async function requestPhoneChange(event: React.FormEvent) {
+    event.preventDefault();
+    setPhoneSaving(true);
+    try {
+      await api.post("/auth/profile/request-phone-change", { phone: phoneDraft.trim() });
+      setPhoneChangeRequested(true);
+      setPhoneOtp("");
+      toast.success("SMS verification code sent to your new number.");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || "Could not send the phone verification code.");
+    } finally {
+      setPhoneSaving(false);
+    }
+  }
+
+  async function verifyPhoneChange(event: React.FormEvent) {
+    event.preventDefault();
+    setPhoneSaving(true);
+    try {
+      const response = await api.post("/auth/profile/verify-phone-change", { otp: phoneOtp.trim() });
+      const updatedUser = response.data?.user;
+      if (user && updatedUser) setUser({ ...user, phone: updatedUser.phone, phoneVerified: true });
+      setPhoneChangeRequested(false);
+      setPhoneDraft("");
+      setPhoneOtp("");
+      toast.success("Phone number updated and verified.");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || "Phone verification failed.");
+    } finally {
+      setPhoneSaving(false);
+    }
+  }
+
   return (
     <div className="ps-overlay" onClick={onClose}>
       <div className="ps-modal card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Edit profile">
@@ -119,6 +159,27 @@ export default function ProfileSettingsModal({ open, onClose }: { open: boolean;
           <label>Email</label>
           <input value={user?.email ?? ""} disabled />
           <div className="ps-hint">{user ? `${roleLabel(user.role)} account` : ""} · email can’t be changed here</div>
+        </div>
+
+        <div className="ps-field">
+          <label>Phone number <span className={user?.phoneVerified ? "text-emerald-400" : "text-amber-300"}>{user?.phoneVerified ? "· Verified" : "· Not verified"}</span></label>
+          <input value={user?.phone ?? "Not set"} readOnly aria-label="Current phone number" />
+          {!phoneChangeRequested ? (
+            <form onSubmit={requestPhoneChange} className="mt-2 space-y-2">
+              <input type="tel" required minLength={10} maxLength={20} value={phoneDraft} onChange={(event) => setPhoneDraft(event.target.value)} autoComplete="tel" placeholder="New Indian mobile, e.g. +91 98765 43210" aria-label="New phone number" />
+              <div className="ps-hint">Enter an Indian mobile number used for calls. We’ll send an SMS code before changing it.</div>
+              <button type="submit" className="btn" disabled={phoneSaving || !phoneDraft.trim()}>{phoneSaving ? "Sending code…" : "Send SMS verification code"}</button>
+            </form>
+          ) : (
+            <form onSubmit={verifyPhoneChange} className="mt-2 space-y-2">
+              <div className="ps-hint">Enter the 6-digit code sent to {phoneDraft}.</div>
+              <input type="text" inputMode="numeric" autoComplete="one-time-code" required minLength={6} maxLength={6} pattern="[0-9]{6}" value={phoneOtp} onChange={(event) => setPhoneOtp(event.target.value.replace(/\D/g, "").slice(0, 6))} placeholder="000000" aria-label="Phone verification code" />
+              <div className="ps-actions">
+                <button type="button" className="btn" disabled={phoneSaving} onClick={() => { setPhoneChangeRequested(false); setPhoneDraft(""); setPhoneOtp(""); }}>Cancel</button>
+                <button type="submit" className="btn btn-primary" disabled={phoneSaving || phoneOtp.length !== 6}>{phoneSaving ? "Verifying…" : "Verify phone number"}</button>
+              </div>
+            </form>
+          )}
         </div>
 
         <div className="ps-field">
