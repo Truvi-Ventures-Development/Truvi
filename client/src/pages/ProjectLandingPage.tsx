@@ -496,7 +496,7 @@ export default function ProjectLandingPage() {
   if (notFound || !project) {
     return (
       <main className="grid min-h-screen place-items-center bg-[#05070c] p-10 text-center text-white">
-        <div><p className="text-lg font-medium">This project isn't available.</p><Link to="/inventory" className="mt-3 inline-block text-sm text-[var(--trust)] hover:underline">Explore other projects →</Link></div>
+        <div><p className="text-lg font-medium">This project isn't available.</p><Link to="/projects" className="mt-3 inline-block text-sm text-[var(--trust)] hover:underline">Explore other projects →</Link></div>
       </main>
     );
   }

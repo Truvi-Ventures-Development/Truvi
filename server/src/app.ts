@@ -121,12 +121,16 @@ morgan.token("safe-referrer", (req) => redactUrlForLogs((req as import("express"
 export function createApp() {
   const app = express();
   const uploadsDir = getPublicUploadDir();
+  // Older presentation uploads used the repository-level uploads folder when
+  // UPLOAD_DIR was unset. Keep serving existing files from there while all new
+  // uploads use the shared directory above.
+  const legacyUploadsDir = path.resolve(__dirname, "../../uploads");
   const clientDistDir = path.resolve(__dirname, "../../client/dist");
 
   // Private documents must never sit inside a statically served directory, or
   // /uploads (or the SPA host) would hand them out publicly. Fail closed on
   // that misconfiguration (e.g. UPLOAD_DIR pointed at a parent folder).
-  for (const servedDir of [uploadsDir, clientDistDir]) {
+  for (const servedDir of [uploadsDir, legacyUploadsDir, clientDistDir]) {
     if (PRIVATE_UPLOAD_DIR === servedDir || PRIVATE_UPLOAD_DIR.startsWith(servedDir + path.sep)) {
       throw new Error(
         `Refusing to start: PRIVATE_UPLOAD_DIR (${PRIVATE_UPLOAD_DIR}) is inside a publicly served directory (${servedDir}). Move it outside.`,
@@ -229,32 +233,33 @@ export function createApp() {
     }
   });
 
-  app.use(
-    "/uploads",
-    express.static(uploadsDir, {
-      maxAge: "365d",
-      immutable: true,
-      setHeaders: (res, filePath) => {
-        const response = res as import("express").Response;
-        const isPendingLegalFile = Boolean(response.locals?.truviProtectedLegalFile);
-        const isVerifiedLegalFile = Boolean(response.locals?.truviVerifiedLegalFile);
-        if (isPendingLegalFile) {
-          // The signature is a temporary capability. Never persist it in a
-          // browser or intermediate proxy cache.
-          res.setHeader("Cache-Control", "private, no-store");
-          res.setHeader("CDN-Cache-Control", "no-store");
-          res.setHeader("Surrogate-Control", "no-store");
-        } else if (isVerifiedLegalFile || filePath.includes(path.sep + "legal" + path.sep)) {
-          // Verified legal documents can still be opened publicly, but are not
-          // immutable-cache objects because admins may revoke verification.
-          res.setHeader("Cache-Control", "public, max-age=300");
-        } else {
-          res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-        }
-        setUploadHeaders(res, filePath);
-      },
-    }),
-  );
+  const servePublicUploads = (directory: string) => express.static(directory, {
+    maxAge: "365d",
+    immutable: true,
+    setHeaders: (res, filePath) => {
+      const response = res as import("express").Response;
+      const isPendingLegalFile = Boolean(response.locals?.truviProtectedLegalFile);
+      const isVerifiedLegalFile = Boolean(response.locals?.truviVerifiedLegalFile);
+      if (isPendingLegalFile) {
+        // The signature is a temporary capability. Never persist it in a
+        // browser or intermediate proxy cache.
+        res.setHeader("Cache-Control", "private, no-store");
+        res.setHeader("CDN-Cache-Control", "no-store");
+        res.setHeader("Surrogate-Control", "no-store");
+      } else if (isVerifiedLegalFile || filePath.includes(path.sep + "legal" + path.sep)) {
+        // Verified legal documents can still be opened publicly, but are not
+        // immutable-cache objects because admins may revoke verification.
+        res.setHeader("Cache-Control", "public, max-age=300");
+      } else {
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      }
+      setUploadHeaders(res, filePath);
+    },
+  });
+  app.use("/uploads", servePublicUploads(uploadsDir));
+  if (legacyUploadsDir !== uploadsDir) {
+    app.use("/uploads", servePublicUploads(legacyUploadsDir));
+  }
 
   app.get("/health", (_req, res) => {
     if (!getDatabaseStatus().connected) {

@@ -161,7 +161,7 @@ function RouteFallback() {
  * expose the same theme preference even though they don't render SiteNav. */
 function StandaloneThemeToggle() {
   const { pathname } = useLocation();
-  const visible = pathname === "/welcome" || /^\/inventory\/[^/]+\/3d$/.test(pathname);
+  const visible = pathname === "/welcome" || /^\/(?:inventory|projects)\/[^/]+\/3d$/.test(pathname);
   return visible ? (
     <div className="fixed right-4 top-4 z-[120]">
       <ThemeToggle showLabel={false} />
@@ -236,8 +236,10 @@ function PageTransition({ children }: { children: ReactNode }) {
   // with the viewport even if a previous route left the shared-nav state stale.
   const navOffset = globalNavVisible && !ownShell;
   const user = useAuthStore((s) => s.user);
-  // The "← Back" link sits just under the app-level navbar, in the page flow.
-  const pageBack = navOffset && pathname !== "/investor-club" && showsNavBack(pathname, user ? dashboardPath(user) : null);
+  // Keep auth screens focused; the global navbar already provides navigation.
+  // Other secondary pages retain their contextual back link.
+  const authRoute = ["/login", "/signup", "/forgot-password", "/verify-email"].includes(pathname.replace(/\/+$/, ""));
+  const pageBack = navOffset && !authRoute && pathname !== "/investor-club" && showsNavBack(pathname, user ? dashboardPath(user) : null);
   return (
     <motion.div
       key={transitionKey}
@@ -410,12 +412,15 @@ export default function App() {
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
-        {/* Public inventory */}
+        {/* Public projects (legacy /inventory URLs remain supported). */}
+        <Route path="/projects" element={<InventoryPage />} />
         <Route path="/inventory" element={<InventoryPage />} />
         <Route path="/map" element={<Suspense fallback={<RouteFallback />}><ProjectsMapPage /></Suspense>} />
+        <Route path="/projects/:id/presentation" element={<ProjectPresentationPage />} />
         <Route path="/inventory/:id/presentation" element={<ProjectPresentationPage />} />
         {/* Dedicated public project landing page (shareable, conversion-focused) */}
         <Route path="/projects/:id" element={<ProjectLandingPage />} />
+        <Route path="/projects/:id/3d" element={<Suspense fallback={<RouteFallback />}><ThreeDViewPage /></Suspense>} />
         <Route path="/inventory/:id/3d" element={<Suspense fallback={<RouteFallback />}><ThreeDViewPage /></Suspense>} />
 
         {/* Marketing Dashboard — access-gated per-user (server enforces). */}

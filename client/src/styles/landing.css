@@ -412,14 +412,14 @@
 }
 
 .homepage-hero-section {
-  min-height: 480px;
+  min-height: 620px;
   justify-content: flex-start !important;
   padding-top: 122px !important;
-  padding-bottom: 8px !important;
+  padding-bottom: 40px !important;
 }
 
 .homepage-hero-inner {
-  max-width: 1056px;
+  max-width: 1320px;
 }
 
 .homepage-hero-copy {
@@ -444,9 +444,9 @@
 }
 
 .homepage-hero-demo {
-  width: min(100%, 900px);
-  margin-top: 25px;
-  margin-left: clamp(0px, 13.5vw, 164px);
+  width: min(100%, 710px);
+  margin-top: 0;
+  margin-left: 0;
 }
 
 .homepage-hero-demo .homepage-hero-intelligence-card {

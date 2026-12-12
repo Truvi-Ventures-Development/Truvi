@@ -376,10 +376,10 @@ export default function IntelligencePage() {
         <Reveal delay={0.3}>
           <div className="mt-10 flex flex-wrap items-center justify-center gap-4">
             <Link
-              to="/inventory"
+              to="/projects"
               className="rounded-full bg-foreground px-6 py-2.5 text-sm font-medium text-background transition hover:opacity-90"
             >
-              Explore Inventory
+              Explore Projects
             </Link>
             <Link
               to="/"

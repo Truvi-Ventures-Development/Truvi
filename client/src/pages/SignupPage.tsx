@@ -8,7 +8,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { dashboardPath } from "@/lib/rolePaths";
 import { Input, PasswordInput } from "@/components/ui/primitives";
 import { OtpStep } from "@/components/auth/OtpStep";
-import { AuthCard } from "@/components/auth/AuthShell";
+import { AuthCard, AuthShowcaseLayout } from "@/components/auth/AuthShell";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { VoiceGuideButton } from "@/components/VoiceGuideButton";
 import { User, Handshake, Building2, Loader2, ArrowRight, ChevronDown, Search, Mail, Phone, Lock, Gift } from "lucide-react";
@@ -330,17 +330,17 @@ export default function SignupPage() {
 
 
   return (
-    <main className="relative flex min-h-[calc(100dvh-5rem)] items-center justify-center px-4 pt-2 [padding-bottom:calc(5rem+env(safe-area-inset-bottom))] sm:pb-4">
-
-      <motion.div
-        initial={{ opacity: 0, y: 24, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-        className={`relative w-full ${step === "otp" && pending ? "max-w-md" : "max-w-xl"}`}
-      >
+    <main className="relative min-h-[calc(100dvh-5rem)] px-4 pb-[calc(4rem+env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-5 lg:px-8 lg:pb-3">
+      <AuthShowcaseLayout>
+        <motion.div
+          initial={{ opacity: 0, y: 24, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+          className={`relative w-full ${step === "otp" && pending ? "max-w-md" : "max-w-xl"}`}
+        >
         {/* Compact card: two fields per row on larger screens so the whole
             form fits on one screen without scrolling. */}
-        <AuthCard topLeft={<VoiceGuideButton key={guideAudio} audioSrc={guideAudio} />} className="!px-5 !pt-5 !pb-5 sm:!px-7">
+        <AuthCard frame={false} topLeft={<VoiceGuideButton key={guideAudio} audioSrc={guideAudio} />} className="!px-1 !py-1 sm:!px-2">
             {step === "otp" && pending ? (
               <OtpStep
                 email={pending.email}
@@ -493,7 +493,8 @@ export default function SignupPage() {
             </>
             )}
         </AuthCard>
-      </motion.div>
+        </motion.div>
+      </AuthShowcaseLayout>
     </main>
   );
 }

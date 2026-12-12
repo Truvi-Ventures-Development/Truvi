@@ -46,7 +46,12 @@ export default function BrochureViewer({
         setBlobUrl(url);
       })
       .catch((err: any) => {
-        if (!cancelled) setError(err?.response?.status === 401 ? "Please sign in to view the brochure." : "Couldn't load the brochure.");
+        const status = err?.response?.status;
+        if (!cancelled) setError(status === 401
+          ? "Please sign in to view the brochure."
+          : status === 404
+            ? "This brochure is unavailable. Please contact Truvi to have it uploaded again."
+            : "Couldn't load the brochure. Please try again.");
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => {

@@ -24,6 +24,7 @@ import { PROJECT_TYPE_VALUES } from "../lib/validations/inventory";
 import { authenticate, requireRole, AuthedRequest } from "../middleware/auth";
 import { verifyAccessToken, isExpiredAccessToken } from "../lib/jwt";
 import { getEnv } from "../config/env";
+import { getPublicUploadDir } from "../config/uploadPaths";
 import { scoreImageFile } from "../services/ai/scoreImage";
 import { optimizeUploadedImage } from "../services/media/optimizeImage";
 import { generateThumbnail } from "../services/media/thumbnail";
@@ -35,8 +36,19 @@ const router = Router();
 // ── Multer: presentation assets accept a much wider set of formats than the
 // brochure endpoint — drawings, CAD files, videos, presentations, reports.
 function getUploadsDir(): string {
-  const env = getEnv();
-  return env.uploadDir ? path.resolve(env.uploadDir) : path.resolve(__dirname, "../../../uploads");
+  // Keep project assets, standalone brochures, and /uploads static serving on
+  // the same disk directory. Older builds wrote to the repository-level
+  // uploads folder; app.ts keeps that folder as a read-only migration fallback.
+  return getPublicUploadDir();
+}
+
+function getUploadDirsForCleanup(): string[] {
+  return Array.from(new Set([
+    getUploadsDir(),
+    // Preserve cleanup for assets written by older releases before paths were
+    // unified. New writes never use this repository-level location.
+    path.resolve(__dirname, "../../../uploads"),
+  ]));
 }
 
 const ALLOWED_EXT = [
@@ -407,7 +419,9 @@ router.delete(
 
     // Best-effort disk cleanup; basename() guards against path traversal.
     const filename = path.basename(new URL(asset.fileUrl, "http://localhost").pathname);
-    fs.unlink(path.join(getUploadsDir(), filename), () => {});
+    for (const directory of getUploadDirsForCleanup()) {
+      fs.unlink(path.join(directory, filename), () => {});
+    }
 
     res.json({ ok: true });
   },

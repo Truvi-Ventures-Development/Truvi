@@ -41,7 +41,7 @@ export default function AppHomeTop() {
 
   const submitSearch = () => {
     const term = q.trim();
-    navigate(term ? `/inventory?q=${encodeURIComponent(term)}` : "/inventory");
+    navigate(term ? `/projects?q=${encodeURIComponent(term)}` : "/projects");
   };
 
   return (
@@ -119,7 +119,7 @@ function BannerCarousel({ items, loading }: { items: Project[]; loading: boolean
           {items.map((p) => (
             <Link
               key={p._id}
-              to={`/inventory/${p._id}/presentation`}
+              to={`/projects/${p._id}/presentation`}
               className="relative block h-full w-full shrink-0"
             >
               {p.coverImageUrl ? (
@@ -173,7 +173,7 @@ function Carousel({
     <div className="mt-6">
       <div className="mb-2.5 flex items-center justify-between">
         <h2 className="font-display text-base font-semibold text-white">{title}</h2>
-        <Link to="/inventory" className="flex items-center gap-1 text-xs font-medium text-sky-300">
+        <Link to="/projects" className="flex items-center gap-1 text-xs font-medium text-sky-300">
           See all <ArrowRight size={13} />
         </Link>
       </div>
@@ -204,7 +204,7 @@ function MiniCard({ project, showPrime }: { project: Project; showPrime?: boolea
 
   return (
     <Link
-      to={`/inventory/${project._id}/presentation`}
+      to={`/projects/${project._id}/presentation`}
       className="w-40 shrink-0 overflow-hidden rounded-2xl border border-white/10 bg-[#0a0d14] transition active:scale-[0.98]"
     >
       <div className="relative h-24 w-full overflow-hidden bg-white/5">
