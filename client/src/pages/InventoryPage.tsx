@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import {
   Search, Star, ShieldCheck, MapPin, ArrowRight, Heart,
   MessageCircle, SlidersHorizontal, X, Eye, Navigation, Plus,
-  Building2, LayoutGrid, List, Ruler,
+  Building2, Ruler,
 } from "lucide-react";
 import VisitorGateModal from "@/components/VisitorGateModal";
 import ListingIntelligence from "@/components/ListingIntelligence";
@@ -99,7 +99,6 @@ export default function InventoryPage() {
   const [minSize, setMinSize] = useState("");
   const [maxSize, setMaxSize] = useState("");
   const [showMoreFilters, setShowMoreFilters] = useState(false);
-  const [viewMode, setViewMode] = useState<"GRID" | "LIST">("GRID");
   const [nearMe, setNearMe] = useState(params.get("near") === "1");
   const [loading, setLoading] = useState(() => peekInventory() === null);
   const [showGate, setShowGate] = useState(false);
@@ -460,10 +459,6 @@ export default function InventoryPage() {
                     {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
                   </select>
                 </label>
-                <div role="group" aria-label="Project display" className="flex h-11 items-center rounded-full border border-white/12 bg-white/[0.035] p-1">
-                  <button type="button" onClick={() => setViewMode("GRID")} aria-label="Grid view" aria-pressed={viewMode === "GRID"} className={`grid size-9 place-items-center rounded-full transition ${viewMode === "GRID" ? "bg-[var(--trust)] text-white" : "text-white/50 hover:text-white"}`}><LayoutGrid size={15} /></button>
-                  <button type="button" onClick={() => setViewMode("LIST")} aria-label="List view" aria-pressed={viewMode === "LIST"} className={`grid size-9 place-items-center rounded-full transition ${viewMode === "LIST" ? "bg-[var(--trust)] text-white" : "text-white/50 hover:text-white"}`}><List size={16} /></button>
-                </div>
               </div>
             </div>
 
@@ -484,12 +479,11 @@ export default function InventoryPage() {
             ) : (
               <>
                 <h2 className="sr-only">Property listings</h2>
-                <div className={`mt-5 grid items-stretch gap-5 xl:gap-6 ${viewMode === "GRID" ? "sm:grid-cols-2 xl:grid-cols-3" : "grid-cols-1"}`}>
+                <div className="mt-5 grid items-stretch gap-5 sm:grid-cols-2 xl:grid-cols-3 xl:gap-6">
                   {results.map((project) => (
                     <ListingCard
                       key={project._id}
                       project={project}
-                      viewMode={viewMode}
                       isPrime={!!project.isPrimeListing}
                       saved={saved.has(project._id)}
                       onToggleSaved={() => toggleSaved(project._id)}
@@ -575,10 +569,9 @@ function priceBadge(project: Project): string {
 }
 
 function ListingCard({
-  project, isPrime, saved, onToggleSaved, onOpenScore, offer, onOpenOffer, onAddLead, viewMode,
+  project, isPrime, saved, onToggleSaved, onOpenScore, offer, onOpenOffer, onAddLead,
 }: {
   project: Project;
-  viewMode: "GRID" | "LIST";
   isPrime: boolean;
   saved: boolean;
   onToggleSaved: () => void;
@@ -605,16 +598,16 @@ function ListingCard({
 
   return (
     <div
-      className={`group relative min-w-0 rounded-[22px] p-px transition-transform duration-300 hover:-translate-y-1 hover:shadow-[0_24px_55px_rgba(0,0,0,0.32)] ${viewMode === "LIST" ? "sm:flex" : ""}`}
+      className="group relative min-w-0 rounded-[22px] p-px transition-transform duration-300 hover:-translate-y-1 hover:shadow-[0_24px_55px_rgba(0,0,0,0.32)]"
       style={{
         background: isPrime
           ? "linear-gradient(160deg, rgba(251,191,36,0.65), rgba(251,191,36,0.12) 45%, rgba(255,255,255,0.06) 85%)"
           : "linear-gradient(160deg, rgba(255,255,255,0.18), rgba(59,130,246,0.18) 45%, rgba(255,255,255,0.04) 85%)",
       }}
     >
-      <div className={`flex h-full flex-col overflow-hidden rounded-[21px] bg-[#0a0d14] ${viewMode === "LIST" ? "sm:flex-row" : ""}`}>
+      <div className="flex h-full flex-col overflow-hidden rounded-[21px] bg-[#0a0d14]">
         {/* Media carousel (images + videos) → details */}
-        <div className={`relative w-full overflow-hidden bg-[#111720] ${viewMode === "LIST" ? "aspect-[16/10] sm:aspect-auto sm:min-h-[250px] sm:w-[34%] sm:shrink-0" : "aspect-[16/10]"}`}>
+        <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#111720]">
           <MediaCarousel
             media={project.media}
             fallback={project.coverImageUrl}
@@ -668,7 +661,7 @@ function ListingCard({
         </div>
 
         {/* Body → details */}
-        <Link to={`/projects/${project._id}/presentation`} className={`block flex-1 ${viewMode === "LIST" ? "sm:min-w-0" : ""}`}>
+        <Link to={`/projects/${project._id}/presentation`} className="block flex-1">
           <div className="p-4 sm:p-5">
             <div className="flex items-start justify-between gap-2">
               <h2 className="min-w-0 line-clamp-2 font-display text-lg font-semibold leading-snug text-white">{project.name}</h2>
@@ -721,7 +714,7 @@ function ListingCard({
         </Link>
 
         {/* Actions row */}
-        <div className={`mt-auto flex items-center gap-2 border-t border-white/[0.08] p-3.5 ${viewMode === "LIST" ? "sm:w-40 sm:shrink-0 sm:flex-col sm:items-stretch sm:justify-center sm:border-l sm:border-t-0" : ""}`}>
+        <div className="mt-auto flex items-center gap-2 border-t border-white/[0.08] p-3.5">
           <a
             href={`https://wa.me/${WA_NUMBER}?text=${waText}`}
             target="_blank"
