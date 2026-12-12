@@ -145,7 +145,7 @@ function NavItem({
       to={link.to}
       onClick={onNavigate}
       aria-current={active ? "page" : undefined}
-      className={`${className} ${active ? "text-[var(--trust)] after:scale-x-100" : "after:scale-x-0"} relative after:absolute after:-bottom-1 after:left-0 after:hidden after:h-px after:w-full after:origin-left after:bg-[var(--trust)]/75 after:transition-transform xl:after:block`}
+      className={`${className} ${active ? "text-[var(--trust)] after:scale-x-100" : "after:scale-x-0"} relative after:absolute after:-bottom-1 after:left-0 after:hidden after:h-px after:w-full after:origin-left after:bg-[var(--trust)]/75 after:transition-transform lg:after:block`}
     >
       {link.label}
     </Link>
@@ -228,7 +228,7 @@ export function SiteNav({ global = false, hideBack = false, transparent = false 
         </div>
 
         {/* Desktop links — centered so the bar stays balanced whatever the count */}
-        <nav className="hidden min-w-0 flex-1 items-center justify-center gap-3 text-[10px] uppercase tracking-[0.08em] text-muted-foreground xl:flex xl:gap-3 2xl:gap-4 2xl:text-[11px] 2xl:tracking-[0.1em]">
+        <nav className="hidden min-w-0 flex-1 items-center justify-center gap-2 text-[9px] uppercase tracking-[0.06em] text-muted-foreground lg:flex xl:gap-3 xl:text-[10px] xl:tracking-[0.08em] 2xl:gap-4 2xl:text-[11px] 2xl:tracking-[0.1em]">
           {visibleLinks.map((link) => (
             <NavItem key={link.label} link={link} onNavigate={close} className="shrink-0 whitespace-nowrap transition-colors hover:text-foreground" />
           ))}
@@ -265,7 +265,7 @@ export function SiteNav({ global = false, hideBack = false, transparent = false 
             onClick={() => setOpen((o) => !o)}
             aria-label={open ? "Close menu" : "Open menu"}
             aria-expanded={open}
-            className="grid size-9 shrink-0 place-items-center rounded-full border border-white/15 text-foreground/90 transition hover:bg-white/10 xl:hidden"
+            className="grid size-9 shrink-0 place-items-center rounded-full border border-white/15 text-foreground/90 transition hover:bg-white/10 lg:hidden"
           >
             {open ? <X size={17} /> : <Menu size={17} />}
           </button>
@@ -282,14 +282,14 @@ export function SiteNav({ global = false, hideBack = false, transparent = false 
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={close}
-              className="fixed inset-0 -z-10 bg-black/60 backdrop-blur-sm xl:hidden"
+              className="fixed inset-0 -z-10 bg-black/60 backdrop-blur-sm lg:hidden"
             />
             <motion.nav
               initial={{ opacity: 0, y: -8, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -8, scale: 0.98 }}
               transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-              className="truvi-global-nav-mobile mx-auto mt-2 flex max-w-[1096px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0a0d14]/95 shadow-2xl shadow-black/50 backdrop-blur-xl xl:hidden"
+              className="truvi-global-nav-mobile mx-auto mt-2 flex max-w-[1096px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0a0d14]/95 shadow-2xl shadow-black/50 backdrop-blur-xl lg:hidden"
             >
               {/* Drop the dashboard entry here — the auth section below renders
                   a richer "My {role} Dashboard" link, so we avoid duplicating it. */}
