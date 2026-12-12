@@ -232,7 +232,7 @@ export function SiteNav({ global = false, hideBack = false, transparent = false 
             visible and leave secondary links in the menu instead of hiding all
             navigation behind the hamburger. */}
         <nav aria-label="Primary navigation" className="hidden min-w-0 flex-1 items-center justify-center gap-2 text-[9px] uppercase tracking-[0.04em] text-muted-foreground md:flex lg:hidden">
-          {visibleLinks.slice(0, 3).map((link) => (
+          {visibleLinks.filter((link, index) => index < 3 || link.label === "About").map((link) => (
             <NavItem key={link.label} link={link} onNavigate={close} className="shrink-0 whitespace-nowrap transition-colors hover:text-foreground" />
           ))}
         </nav>
@@ -250,9 +250,9 @@ export function SiteNav({ global = false, hideBack = false, transparent = false 
             aria-label="Chat on WhatsApp"
             whileHover={{ scale: 1.05, boxShadow: "0 0 22px rgba(217,164,74,0.45)" }}
             whileTap={{ scale: 0.96 }}
-            /* Hidden on phones to keep the bar uncluttered — WhatsApp is in the
-               mobile menu below. Shown from sm up. */
-            className="hidden items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold transition-all sm:flex sm:px-4"
+            /* Keep the compact navbar focused; WhatsApp remains available in
+               the mobile menu and returns to the full desktop navbar. */
+            className="hidden items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold transition-all lg:flex lg:px-4"
             style={{
               background: "rgba(59,130,246,0.12)",
               border: "1px solid rgba(59,130,246,0.45)",
