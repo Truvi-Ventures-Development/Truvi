@@ -20,6 +20,7 @@ import CallDeveloperButton from "@/components/CallDeveloperButton";
 import ProjectComments from "@/components/ProjectComments";
 import ShareProjectButton from "@/components/ShareProjectButton";
 import NearbyAmenities from "@/components/NearbyAmenities";
+import ProjectLocationMap from "@/components/ProjectLocationMap";
 import type { Project, ProjectAsset } from "@/types";
 import SoldOutBadge from "@/components/SoldOutBadge";
 import AddLeadModal, { type SiteVisitDraft } from "@/components/leads/AddLeadModal";
@@ -306,18 +307,34 @@ export default function ProjectPresentationPage() {
       .map(({ a }) => a);
   }, [assets]);
 
+  useEffect(() => {
+    document.title = project ? `TRUVI — ${project.name} | Projects` : "TRUVI — Projects";
+    return () => { document.title = "TRUVI"; };
+  }, [project?.name]);
+
   if (loading) return <div className="min-h-screen p-10 text-white">Loading presentation…</div>;
   if (!project) {
     return (
       <main className="min-h-screen p-10 text-white">
         <p className="text-muted-foreground">Presentation not found.</p>
-        <Link to="/inventory" className="mt-3 inline-block text-sm text-blue-400 hover:underline">← Back to Inventory</Link>
+        <Link to="/projects" className="mt-3 inline-block text-sm text-blue-400 hover:underline">← Back to Projects</Link>
       </main>
     );
   }
 
   const devName = typeof project.developerId === "object" ? (project.developerId as any).name : null;
   const info = project.presentationInfo;
+  const knownPrices = units.map((unit) => unit.price).filter((price) => Number.isFinite(price) && price > 0);
+  const priceFrom = project.minPrice ?? (knownPrices.length ? Math.min(...knownPrices) : null);
+  const totalUnits = unitSummary?.total ?? project.totalUnits ?? project.plotCount ?? units.length;
+  const availableUnits = project.availabilityStatus === "SOLD_OUT" ? 0 : unitSummary?.available ?? project.availableUnits;
+  const projectSections = [
+    { id: "overview", label: "Overview" },
+    { id: "location", label: "Location" },
+    ...((info || project.projectType) ? [{ id: "features", label: "Highlights" }] : []),
+    ...(units.length > 0 ? [{ id: "project-availability", label: "Availability" }] : []),
+    ...(assets.length > 0 ? [{ id: "project-gallery", label: "Project gallery" }] : []),
+  ];
 
   function openLightbox(images: ProjectAsset[], asset: ProjectAsset) {
     setLightbox({ images, index: images.indexOf(asset) });
@@ -401,94 +418,126 @@ export default function ProjectPresentationPage() {
         />
       )}
 
-      <Link to="/inventory" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-white transition-colors">
-        <ArrowLeft size={14} /> Back to Inventory
-      </Link>
+      <div className="mx-auto max-w-[1440px]">
+        <Link to="/projects" className="inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-white">
+          <ArrowLeft size={14} /> Back to Projects
+        </Link>
 
-      {/* Hero photo banner — opens the page like a real property listing */}
-      <div className="relative">
-        <HeroCarousel images={heroImages} onOpen={(img) => openLightbox(heroImages, img)} />
-        {project.availabilityStatus === "SOLD_OUT" && (
-          <div className="absolute left-4 top-4 z-20 sm:left-6 sm:top-6">
-            <SoldOutBadge className="px-4 py-2 text-sm" />
+        {/* Large, image-led project opening with a compact media counter. */}
+        <div className="relative">
+          <HeroCarousel images={heroImages} onOpen={(img) => openLightbox(heroImages, img)} />
+          {project.availabilityStatus === "SOLD_OUT" && (
+            <div className="absolute left-4 top-4 z-20 sm:left-6 sm:top-6">
+              <SoldOutBadge className="px-4 py-2 text-sm" />
+            </div>
+          )}
+        </div>
+
+        {/* Project overview */}
+        <section id="overview" className="mt-5 scroll-mt-28 rounded-3xl border border-white/10 bg-[#0a0d14]/85 p-5 sm:p-7 lg:p-8">
+          <div className="grid gap-6 lg:grid-cols-[1fr_0.78fr] lg:items-start">
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-sky-300">Truvi Projects</p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {project.projectType && (
+                  <span className="rounded-full border border-[var(--trust)]/50 bg-[var(--trust)]/15 px-3 py-1 text-xs font-medium text-[var(--trust)]">
+                    {PROJECT_TYPE_LABELS[project.projectType] ?? project.projectType}
+                  </span>
+                )}
+                {project.isVerified && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-green-800 bg-green-900/40 px-2.5 py-1 text-xs font-medium text-green-400">
+                    <ShieldCheck size={12} /> Truvi verified
+                  </span>
+                )}
+                {project.availabilityStatus === "SOLD_OUT" && <SoldOutBadge className="px-3 py-1" />}
+              </div>
+              <h1 className="mt-4 break-words font-display text-3xl font-semibold leading-tight tracking-tight text-white sm:text-4xl lg:text-5xl">
+                {project.name}
+              </h1>
+              <p className="mt-3 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2 text-sm text-muted-foreground">
+                <MapPin size={14} className="shrink-0 text-sky-300" />
+                <span className="min-w-0 break-words">{formatProjectLocation(project.location, project.city)}</span>
+                {distanceKm != null && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-200">
+                    <Navigation size={11} /> {formatDistance(distanceKm)} away
+                  </span>
+                )}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-white/55">
+                {devName && <span className="inline-flex items-center gap-1.5"><Building2 size={13} /> by {devName}</span>}
+                {project.possessionDate && (
+                  <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                    <CalendarClock size={13} /> Possession {new Date(project.possessionDate).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}
+                  </span>
+                )}
+                <span className="inline-flex items-center gap-1.5"><Eye size={13} /> {(project.viewCount ?? 0).toLocaleString("en-IN")} views</span>
+              </div>
+              {project.description && (
+                <p className="mt-5 max-w-3xl whitespace-pre-line text-sm leading-7 text-foreground/75 sm:text-[15px]">
+                  {project.description}
+                </p>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="col-span-2 rounded-2xl border border-white/10 bg-white/[0.035] p-4 sm:p-5">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-white/45">Price from</p>
+                <p className="mt-1 font-display text-2xl font-semibold text-white sm:text-3xl">{priceFrom ? formatINR(priceFrom) : "Price on request"}</p>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/45">Project status</p>
+                <p className={`mt-1.5 text-sm font-semibold ${project.availabilityStatus === "SOLD_OUT" ? "text-red-200" : "text-emerald-300"}`}>
+                  {project.availabilityStatus === "SOLD_OUT" ? "Sold out" : "Available"}
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/10 bg-white/[0.025] p-4">
+                <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/45">Plots / units</p>
+                <p className="mt-1.5 text-sm font-semibold text-white">{totalUnits > 0 ? totalUnits.toLocaleString("en-IN") : "Contact for details"}</p>
+                {availableUnits != null && <p className="mt-0.5 text-xs text-white/50">{availableUnits.toLocaleString("en-IN")} available</p>}
+              </div>
+            </div>
           </div>
-        )}
-      </div>
 
-      {/* Header */}
-      <div className="mt-4 flex flex-col gap-2">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-3xl font-display font-semibold tracking-tight">{project.name}</h1>
-          {project.availabilityStatus === "SOLD_OUT" && <SoldOutBadge className="px-3 py-1.5" />}
-          {project.projectType && (
-            <span className="rounded-full border border-[var(--trust)]/50 bg-[var(--trust)]/15 px-3 py-1 text-xs font-medium text-[var(--trust)]">
-              {PROJECT_TYPE_LABELS[project.projectType] ?? project.projectType}
-            </span>
+          {project.availabilityStatus === "SOLD_OUT" && (
+            <p role="status" className="mt-5 w-fit rounded-xl border border-red-400/40 bg-red-500/10 px-4 py-2 text-sm font-semibold text-red-200">
+              This project is currently sold out.
+            </p>
           )}
-          {project.isVerified && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-green-900/40 px-2.5 py-1 text-xs font-medium text-green-400 border border-green-800">
-              <ShieldCheck size={12} /> Verified
-            </span>
-          )}
-        </div>
-        <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2 text-sm text-muted-foreground">
-          <MapPin size={13} className="shrink-0" /> <span className="min-w-0 break-words">{formatProjectLocation(project.location, project.city)}</span>
-          {distanceKm != null && (
-            <span className="ml-2 inline-flex items-center gap-1 rounded-full border border-sky-400/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-200">
-              <Navigation size={11} /> {formatDistance(distanceKm)}
-            </span>
-          )}
-          {devName && <span className="ml-2 inline-flex items-center gap-1.5"><Building2 size={13} /> by {devName}</span>}
-          {project.possessionDate && (
-            <span className="ml-2 inline-flex items-center gap-1.5 text-emerald-300">
-              <CalendarClock size={13} /> Possession:{" "}
-              {new Date(project.possessionDate).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}
-            </span>
-          )}
-          <span className="ml-2 inline-flex items-center gap-1.5">
-            <Eye size={13} /> {(project.viewCount ?? 0).toLocaleString("en-IN")} views
-          </span>
-        </p>
-        {project.description && (
-          <p className="max-w-3xl whitespace-pre-line rounded-2xl border border-white/10 bg-white/[0.02] p-4 text-[15px] leading-[1.7] text-foreground/80">
-            {project.description}
-          </p>
-        )}
-        {project.availabilityStatus === "SOLD_OUT" && (
-          <p role="status" className="mt-2 w-fit rounded-xl border border-red-400/40 bg-red-500/10 px-4 py-2 text-sm font-semibold text-red-200">
-            This project is currently sold out.
-          </p>
-        )}
-        <div className="mt-1 flex flex-wrap items-center gap-2">
-          <ProjectPdfDownloadButton project={project} assets={assets} units={units} unitSummary={unitSummary} />
-          <Link
-            to={`/inventory/${project._id}/3d`}
-            className="inline-flex w-fit items-center gap-2 rounded-full border border-violet-400/30 bg-violet-500/10 px-5 py-2.5 text-sm font-medium text-violet-200 transition-all hover:border-violet-400/60 hover:bg-violet-500/20 hover:shadow-[0_0_24px_rgba(139,92,246,0.2)]"
-          >
-            <Box size={15} /> View in 3D — explore the property interactively
-          </Link>
-          <ShareProjectButton
-            project={project}
-            className="inline-flex w-fit items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-5 py-2.5 text-sm font-medium text-emerald-200 transition-all hover:border-emerald-400/60 hover:bg-emerald-500/20 hover:shadow-[0_0_24px_rgba(16,185,129,0.2)]"
-          />
-          {project.availabilityStatus !== "SOLD_OUT" && (
-            <button
-              type="button"
-              onClick={() => {
-                setSiteVisitDraft(undefined);
-                setLeadModalOpen(true);
-              }}
-              className="inline-flex w-fit items-center gap-2 rounded-full bg-gradient-to-r from-[var(--trust)] to-[#2563eb] px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-950/30 transition hover:brightness-110"
+          <div className="mt-6 flex flex-wrap items-center gap-2.5 border-t border-white/10 pt-5">
+            <ProjectPdfDownloadButton project={project} assets={assets} units={units} unitSummary={unitSummary} />
+            <Link
+              to={`/projects/${project._id}/3d`}
+              className="inline-flex w-fit items-center gap-2 rounded-full border border-white/15 bg-white/[0.035] px-5 py-2.5 text-sm font-medium text-white/85 transition hover:border-white/25 hover:bg-white/[0.08] hover:text-white"
             >
-              <CalendarPlus size={15} /> Book a site visit
-            </button>
-          )}
-        </div>
+              <Box size={15} /> 3D project view
+            </Link>
+            <ShareProjectButton
+              project={project}
+              className="inline-flex w-fit items-center gap-2 rounded-full border border-emerald-400/30 bg-emerald-500/10 px-5 py-2.5 text-sm font-medium text-emerald-200 transition-all hover:border-emerald-400/60 hover:bg-emerald-500/20"
+            />
+            {project.availabilityStatus !== "SOLD_OUT" && (
+              <button
+                type="button"
+                onClick={() => { setSiteVisitDraft(undefined); setLeadModalOpen(true); }}
+                className="inline-flex w-fit items-center gap-2 rounded-full bg-gradient-to-r from-[var(--trust)] to-[#2563eb] px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-blue-950/30 transition hover:brightness-110"
+              >
+                <CalendarPlus size={15} /> Book a site visit
+              </button>
+            )}
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-white/[0.07] pt-4">
+            <BrochureActions projectId={project._id} projectName={project.name} />
+            <CallDeveloperButton projectId={project._id} />
+          </div>
+        </section>
 
-        {/* Brochure — appears only when an admin has uploaded one */}
-        <BrochureActions projectId={project._id} projectName={project.name} className="mt-2" />
-        {/* Masked call to the developer — Channel Partners only */}
-        <CallDeveloperButton projectId={project._id} className="mt-2" />
+        <nav aria-label="Project sections" className="mt-4 flex gap-1.5 overflow-x-auto rounded-2xl border border-white/10 bg-[#0a0d14]/85 p-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {projectSections.map((section) => (
+            <a key={section.id} href={`#${section.id}`} className="shrink-0 rounded-full px-4 py-2.5 text-sm text-white/65 transition hover:bg-white/[0.06] hover:text-white">
+              {section.label}
+            </a>
+          ))}
+        </nav>
       </div>
 
       {project.availabilityStatus !== "SOLD_OUT" && (
@@ -507,14 +556,26 @@ export default function ProjectPresentationPage() {
       )}
 
       {/* Truvi Score & verification intelligence */}
-      <section className="mt-8 max-w-3xl">
-        <ListingIntelligence projectId={project._id} />
-      </section>
+      <div className="mx-auto max-w-[1440px]">
+        <section className="mt-8 max-w-3xl">
+          <ListingIntelligence projectId={project._id} />
+        </section>
+
+        <section id="location" className="mt-10 scroll-mt-28">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-sky-300">Explore the neighbourhood</p>
+              <h2 className="mt-1 font-display text-2xl font-semibold text-white sm:text-3xl">Location &amp; directions</h2>
+              <p className="mt-1 text-sm text-white/55">{formatProjectLocation(project.location, project.city)}</p>
+            </div>
+          </div>
+          <ProjectLocationMap project={project} />
+        </section>
 
       {/* Features & facilities */}
       {(info || project.projectType) && (
-        <section className="mt-8">
-          <h2 className="text-lg font-medium">Features, Security & Facilities</h2>
+        <section id="features" className="mt-10 scroll-mt-28">
+          <h2 className="font-display text-2xl font-semibold text-white">Features, Security &amp; Facilities</h2>
           <div className="mt-3 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             <FeatureBlock icon={<Home size={15} />} title="Amenities & Facilities" items={info?.amenities} />
             <FeatureBlock icon={<FingerprintPattern size={15} />} title="Security Systems" items={info?.securityFeatures} />
@@ -576,7 +637,7 @@ export default function ProjectPresentationPage() {
 
       {/* Plots & availability */}
       {units.length > 0 && (
-        <section className="mt-10">
+        <section id="project-availability" className="mt-10 scroll-mt-28">
           <h2 className="flex items-center gap-2 text-lg font-medium">
             <LayoutGrid size={17} className="text-[var(--trust)]" />
             Plots & Availability <span className="text-xs text-muted-foreground">({units.length})</span>
@@ -633,32 +694,34 @@ export default function ProjectPresentationPage() {
       )}
 
       {/* Asset sections */}
-      {ASSET_SECTIONS.map((section) => {
-        const items = bySection.get(section.key);
-        if (!items) return null;
-        const sectionImages = items.filter((a) => IMAGE_MIMES.test(a.mimeType));
-        return (
-          <section key={section.key} className="mt-10">
-            <h2 className="flex items-center gap-2 text-lg font-medium">
-              {section.title} <span className="text-xs text-muted-foreground">({items.length})</span>
-              {items.length > 1 && <span className="ml-1 text-[11px] font-normal text-white/40">swipe →</span>}
-            </h2>
-            {/* Horizontal, swipeable card carousel (was a static grid). */}
-            <div
-              role="region"
-              aria-label={`${section.title} media gallery`}
-              tabIndex={0}
-              className="mt-3 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-            >
-              {items.map((asset) => (
-                <div key={asset._id} className="w-64 shrink-0 snap-start sm:w-72">
-                  {renderAsset(asset, sectionImages)}
-                </div>
-              ))}
-            </div>
-          </section>
-        );
-      })}
+      <div id="project-gallery" className="scroll-mt-28">
+        {ASSET_SECTIONS.map((section) => {
+          const items = bySection.get(section.key);
+          if (!items) return null;
+          const sectionImages = items.filter((a) => IMAGE_MIMES.test(a.mimeType));
+          return (
+            <section key={section.key} className="mt-10">
+              <h2 className="flex items-center gap-2 text-lg font-medium">
+                {section.title} <span className="text-xs text-muted-foreground">({items.length})</span>
+                {items.length > 1 && <span className="ml-1 text-[11px] font-normal text-white/40">swipe →</span>}
+              </h2>
+              {/* Horizontal, swipeable card carousel (was a static grid). */}
+              <div
+                role="region"
+                aria-label={`${section.title} media gallery`}
+                tabIndex={0}
+                className="mt-3 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+              >
+                {items.map((asset) => (
+                  <div key={asset._id} className="w-64 shrink-0 snap-start sm:w-72">
+                    {renderAsset(asset, sectionImages)}
+                  </div>
+                ))}
+              </div>
+            </section>
+          );
+        })}
+      </div>
 
       {assets.length === 0 && units.length === 0 && (
         <div className="mt-10 rounded-2xl border border-white/10 glass p-10 text-center">
@@ -670,6 +733,7 @@ export default function ProjectPresentationPage() {
 
       {/* Per-listing discussion — channel partners & team (names stay private) */}
       <ProjectComments projectId={project._id} />
+      </div>
     </main>
   );
 }

@@ -127,7 +127,7 @@ export default function InventoryPage() {
   }, []);
 
   useEffect(() => {
-    document.title = "TRUVI — Inventory";
+    document.title = "TRUVI — Projects";
     getInventory()
       .then((list) => setProjects(list))
       .catch((err: any) => {
@@ -136,7 +136,7 @@ export default function InventoryPage() {
         // failure shouldn't pop a scary "Failed to load" toast over a working
         // page.
         if (peekInventory() === null) {
-          toast.error(err?.response?.data?.error || "Failed to load inventory");
+          toast.error(err?.response?.data?.error || "Failed to load projects");
         }
       })
       .finally(() => setLoading(false));
@@ -382,7 +382,7 @@ export default function InventoryPage() {
         </div>
       </main>
 
-      {/* Truvi Score breakdown — opens as a popup right on the inventory page. */}
+      {/* Truvi Score breakdown — opens as a popup right on the projects page. */}
       {scoreProject && (
         <ScoreModal project={scoreProject} onClose={() => setScoreProject(null)} />
       )}
@@ -430,7 +430,7 @@ function ScoreModal({ project, onClose }: { project: Project; onClose: () => voi
         <div className="overflow-y-auto px-4 py-4">
           <ListingIntelligence projectId={project._id} />
           <Link
-            to={`/inventory/${project._id}/presentation`}
+            to={`/projects/${project._id}/presentation`}
             onClick={onClose}
             className="mt-4 flex items-center justify-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/[0.08]"
           >
@@ -494,7 +494,7 @@ function ListingCard({
             media={project.media}
             fallback={project.coverImageUrl}
             alt={project.name}
-            onOpen={() => navigate(`/inventory/${project._id}/presentation`)}
+            onOpen={() => navigate(`/projects/${project._id}/presentation`)}
             className="absolute inset-0 h-full w-full"
             thumb
           />
@@ -543,7 +543,7 @@ function ListingCard({
         </div>
 
         {/* Body → details */}
-        <Link to={`/inventory/${project._id}/presentation`} className="block flex-1">
+        <Link to={`/projects/${project._id}/presentation`} className="block flex-1">
           <div className="p-4 sm:p-5">
             <div className="flex items-start justify-between gap-2">
               <h2 className="min-w-0 line-clamp-2 font-display text-lg font-semibold leading-snug text-white">{project.name}</h2>
@@ -607,7 +607,7 @@ function ListingCard({
             <MessageCircle size={14} /> Contact
           </a>
           <Link
-            to={`/inventory/${project._id}/presentation`}
+            to={`/projects/${project._id}/presentation`}
             className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-white/12 bg-white/[0.025] py-2.5 text-xs font-semibold text-white/80 transition hover:bg-white/[0.07] hover:text-white"
           >
             View <ArrowRight size={13} />

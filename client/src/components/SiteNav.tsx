@@ -54,7 +54,7 @@ export type NavLink = { label: string; to: string };
 const NAV_LINKS: NavLink[] = [
   { label: "Intelligence", to: "/intelligence" },
   { label: "Ask Truvi", to: "/ask-truvi" },
-  { label: "Inventory", to: "/inventory" },
+  { label: "Projects", to: "/projects" },
   { label: "For Developers", to: "/for-developers" },
   { label: "About", to: "/about" },
   { label: "Investor Club", to: "/investor-club" },
@@ -64,12 +64,12 @@ const NAV_LINKS: NavLink[] = [
  * Role-scoped navigation (per the Truvi role-flow). Every signed-in role gets
  * a "Dashboard" entry first so the navbar never looks empty, followed by the
  * pages that role is actually allowed to use:
- *  - Buyer      → Dashboard + Inventory + Intelligence + Ask Truvi
- *  - CP         → Dashboard + Inventory + For Developers + Ask Truvi
- *  - Developer  → Dashboard + Inventory + For Developers
+ *  - Buyer      → Dashboard + Projects + Intelligence + Ask Truvi
+ *  - CP         → Dashboard + Projects + For Developers + Ask Truvi
+ *  - Developer  → Dashboard + Projects + For Developers
  *  - Ambassador → Dashboard (My Tasks) only — field agents aren't shown the
  *    marketing/inventory nav — resolves "ambassador can see every page"
- *  - Admin / Verifier → Dashboard + Inventory + Intelligence
+ *  - Admin / Verifier → Dashboard + Projects + Intelligence
  *  - Signed-out visitors → full marketing nav
  */
 export function navLinksForRole(user?: Pick<User, "role" | "email"> | null): NavLink[] {
@@ -81,7 +81,7 @@ export function navLinksForRole(user?: Pick<User, "role" | "email"> | null): Nav
     case "AMBASSADOR":
       return [
         dash("My Tasks"),
-        { label: "Inventory", to: "/inventory" },
+        { label: "Projects", to: "/projects" },
         { label: "For Developers", to: "/for-developers" },
       ];
     case "EMPLOYEE":
@@ -97,7 +97,7 @@ export function navLinksForRole(user?: Pick<User, "role" | "email"> | null): Nav
     case "BUYER":
       return [
         dash("Dashboard"),
-        { label: "Inventory", to: "/inventory" },
+        { label: "Projects", to: "/projects" },
         { label: "Intelligence", to: "/intelligence" },
         { label: "Pricing", to: "/pricing" },
         { label: "Ask Truvi", to: "/ask-truvi" },
@@ -105,13 +105,13 @@ export function navLinksForRole(user?: Pick<User, "role" | "email"> | null): Nav
     case "CP":
       return [
         dash("Dashboard"),
-        { label: "Inventory", to: "/inventory" },
+        { label: "Projects", to: "/projects" },
         { label: "Pricing", to: "/pricing" },
       ];
     case "DEVELOPER":
       return [
         dash("Dashboard"),
-        { label: "Inventory", to: "/inventory" },
+        { label: "Projects", to: "/projects" },
         { label: "Pricing", to: "/pricing" },
         { label: "For Developers", to: "/for-developers" },
       ];
@@ -119,7 +119,7 @@ export function navLinksForRole(user?: Pick<User, "role" | "email"> | null): Nav
     case "VERIFIER":
       return [
         dash("Dashboard"),
-        { label: "Inventory", to: "/inventory" },
+        { label: "Projects", to: "/projects" },
         { label: "Intelligence", to: "/intelligence" },
       ];
     default:
