@@ -71,9 +71,18 @@ function loadShortlist(userId?: string | null): Set<string> {
 }
 
 const CATEGORY_KEYS = new Set<CategoryKey>(["ALL", "SAVED", "APARTMENT", "VILLA", "PLOT", "COMMERCIAL", "LAND"]);
+const CATEGORY_FILTERS: { key: CategoryKey; label: string }[] = [
+  { key: "ALL", label: "All properties" },
+  { key: "APARTMENT", label: "Apartments" },
+  { key: "VILLA", label: "Villas" },
+  { key: "PLOT", label: "Plots" },
+  { key: "COMMERCIAL", label: "Commercial" },
+  { key: "LAND", label: "Land" },
+  { key: "SAVED", label: "Saved" },
+];
 
 export default function InventoryPage() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   // Derived from the URL so switching the bottom "Saved" tab (?cat=SAVED) takes
   // effect even while this page is already mounted.
   const urlCat = params.get("cat") as CategoryKey | null;
@@ -100,6 +109,15 @@ export default function InventoryPage() {
   const coords = useLocationStore((s) => s.coords);
   const locStatus = useLocationStore((s) => s.status);
   const requestLocation = useLocationStore((s) => s.request);
+
+  function selectCategory(next: CategoryKey) {
+    setParams((current) => {
+      const updated = new URLSearchParams(current);
+      if (next === "ALL") updated.delete("cat");
+      else updated.set("cat", next);
+      return updated;
+    }, { replace: true });
+  }
 
   // One-time cleanup: earlier builds stored signed-out saves in a shared
   // "guest" bucket, which is why a saved property could linger after logout on
@@ -223,108 +241,145 @@ export default function InventoryPage() {
 
       <SiteNav />
 
-      <main
-        className="truvi-inventory-surface min-h-screen px-4 pb-28 pt-[calc(7.5rem+env(safe-area-inset-top))] text-white sm:px-6 md:px-10 md:pt-32"
-      >
-        {/* ── Header + search ── */}
-        <div className="mx-auto max-w-3xl text-center">
-          <h1 className="font-display text-2xl font-medium tracking-tight md:text-4xl">
-            Find your <span className="text-gradient-trust">property</span>
-          </h1>
-          <p className="mx-auto mt-1.5 max-w-xl text-sm text-muted-foreground">
-            Explore property listings, review their verification evidence and compare live inventory.
-          </p>
+      <main className="truvi-inventory-surface min-h-screen px-4 pb-28 pt-[calc(7.5rem+env(safe-area-inset-top))] text-white sm:px-6 md:px-10 md:pt-32">
+        <div className="mx-auto max-w-[1320px]">
+          {/* Editorial title + search create a calmer, more deliberate first view. */}
+          <section className="relative isolate overflow-hidden rounded-[28px] border border-white/10 bg-[linear-gradient(125deg,rgba(20,25,33,0.9),rgba(10,14,20,0.76)_58%,rgba(15,24,34,0.82))] px-5 py-7 shadow-[0_26px_80px_rgba(0,0,0,0.22)] sm:rounded-[34px] sm:px-8 sm:py-9 lg:px-12 lg:py-12">
+            <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-32 -z-10 size-[28rem] rounded-full bg-[radial-gradient(circle,rgba(184,157,104,0.16),transparent_68%)]" />
+            <div className="grid items-end gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:gap-12">
+              <div className="max-w-2xl">
+                <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.3em] text-[#d4c39a] sm:text-xs">
+                  <span className="h-px w-8 bg-[#d4c39a]/70" /> Truvi verified collection
+                </p>
+                <h1 className="mt-4 max-w-2xl font-display text-[2.65rem] font-medium leading-[1.04] tracking-[-0.035em] text-white sm:text-5xl lg:text-[3.7rem]">
+                  Find a place <span className="text-[#e2d2aa]">worth owning.</span>
+                </h1>
+                <p className="mt-4 max-w-xl text-sm leading-6 text-white/65 sm:text-base sm:leading-7">
+                  Explore considered projects with verified details, live availability, and a real team ready to help.
+                </p>
+              </div>
 
-          <div className="relative mx-auto mt-4 max-w-xl">
-            <Search size={19} strokeWidth={2.2} className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-sky-300" />
-            <input
-              type="text"
-              placeholder="Search city, locality or project…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-12 w-full rounded-full border border-white/12 bg-white/[0.05] pl-11 pr-11 text-sm text-white placeholder:text-white/30 outline-none backdrop-blur transition focus:border-[var(--trust)]/60 focus:shadow-[0_0_24px_rgba(59,130,246,0.15)]"
-            />
-            {search && (
-              <button onClick={() => setSearch("")} aria-label="Clear search" className="absolute right-3 top-1/2 -translate-y-1/2 grid size-7 place-items-center rounded-full text-white/50 hover:bg-white/10">
-                <X size={15} />
-              </button>
+              <div className="rounded-[22px] border border-white/10 bg-black/25 p-3 backdrop-blur-xl sm:p-4">
+                <label htmlFor="inventory-search" className="mb-2 block px-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/45">
+                  Search the collection
+                </label>
+                <div className="relative">
+                  <Search size={18} strokeWidth={1.8} className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-[#d4c39a]" />
+                  <input
+                    id="inventory-search"
+                    type="search"
+                    placeholder="Project, city or neighbourhood"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="h-12 w-full rounded-[15px] border border-white/10 bg-white/[0.055] pl-11 pr-11 text-sm text-white placeholder:text-white/35 outline-none transition focus:border-[#d4c39a]/55 focus:bg-white/[0.075] focus:ring-2 focus:ring-[#d4c39a]/10"
+                  />
+                  {search && (
+                    <button onClick={() => setSearch("")} aria-label="Clear search" className="absolute right-3 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full text-white/55 transition hover:bg-white/10 hover:text-white">
+                      <X size={15} />
+                    </button>
+                  )}
+                </div>
+                <div className="mt-3 flex items-center justify-between gap-3 px-1">
+                  <p className="text-xs text-white/45">Search across locations and projects</p>
+                  <button
+                    onClick={toggleNearMe}
+                    aria-pressed={nearMe}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold transition ${nearMe ? "bg-[#d4c39a] text-[#171713]" : "border border-white/12 bg-white/[0.04] text-white/75 hover:bg-white/[0.09]"}`}
+                  >
+                    <Navigation size={13} className={nearMe && locStatus === "loading" ? "animate-pulse" : ""} />
+                    {nearMe ? "Nearest" : "Near me"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Simple category navigation keeps the collection easy to scan. */}
+          <nav aria-label="Property categories" className="mt-8 overflow-x-auto border-b border-white/10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="flex min-w-max items-center gap-1.5 pb-3">
+              {CATEGORY_FILTERS.map((filter) => {
+                const active = category === filter.key;
+                return (
+                  <button
+                    key={filter.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => selectCategory(filter.key)}
+                    className={`rounded-full px-4 py-2.5 text-sm transition ${active ? "bg-[#e2d2aa] font-semibold text-[#191813] shadow-[0_6px_20px_rgba(0,0,0,0.18)]" : "border border-transparent text-white/60 hover:border-white/10 hover:bg-white/[0.045] hover:text-white"}`}
+                  >
+                    {filter.label}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+
+          <section className="mt-6" aria-label="Property results">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-4">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-white/40">
+                  {category === "SAVED" ? "Your collection" : "Explore Truvi projects"}
+                </p>
+                <h2 className="mt-1 font-display text-xl font-medium text-white sm:text-2xl">
+                  {category === "SAVED" ? "Saved properties" : "Places to make your own"}
+                </h2>
+                <p className="mt-1 text-xs text-white/45 sm:text-sm">
+                  Showing {results.length} of {projects.length} propert{projects.length === 1 ? "y" : "ies"}
+                  {search.trim() ? ` for “${search.trim()}”` : ""}
+                </p>
+              </div>
+              <label className="inline-flex h-11 items-center gap-2 rounded-full border border-white/12 bg-white/[0.035] px-4 text-xs text-white/75 transition focus-within:border-[#d4c39a]/45">
+                <SlidersHorizontal size={14} aria-hidden="true" className="text-[#d4c39a]" />
+                <span className="sr-only">Sort properties</span>
+                <select
+                  id="inventory-sort-select"
+                  name="sort"
+                  aria-label="Sort properties"
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value as SortKey)}
+                  className="bg-transparent outline-none [&>option]:bg-[#0a0d14]"
+                >
+                  {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                </select>
+              </label>
+            </div>
+
+            {loading ? (
+              <div className="mt-10 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                {Array.from({ length: 6 }, (_, index) => <div key={index} className="aspect-[0.91] animate-pulse rounded-[26px] border border-white/[0.07] bg-white/[0.035]" />)}
+              </div>
+            ) : results.length === 0 ? (
+              <div className="mt-10 rounded-[24px] border border-white/10 bg-white/[0.025] px-5 py-14 text-center">
+                <p className="font-display text-xl text-white">{category === "SAVED" ? "Your shortlist is waiting" : "No properties found"}</p>
+                <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-white/55">
+                  {category === "SAVED"
+                    ? user ? "Save a property with the heart button and it will appear here." : "Sign in to keep a private shortlist of properties you like."
+                    : "Try another location or clear your search to see more of the collection."}
+                </p>
+                {search && <button onClick={() => setSearch("")} className="mt-5 rounded-full border border-[#d4c39a]/35 px-4 py-2 text-xs font-semibold text-[#e2d2aa] transition hover:bg-[#d4c39a]/10">Clear search</button>}
+              </div>
+            ) : (
+              <>
+                <h2 className="sr-only">Property listings</h2>
+                <div className="mt-5 grid items-stretch gap-5 sm:grid-cols-2 xl:grid-cols-3 xl:gap-6">
+                  {results.map((project) => (
+                    <ListingCard
+                      key={project._id}
+                      project={project}
+                      isPrime={!!project.isPrimeListing}
+                      saved={saved.has(project._id)}
+                      onToggleSaved={() => toggleSaved(project._id)}
+                      onOpenScore={() => setScoreProject(project)}
+                      offer={offerByProject.get(project._id) ?? null}
+                      onOpenOffer={() => setOfferProject(project)}
+                      onAddLead={!user || canAddLead ? () => openAddLead(project) : undefined}
+                    />
+                  ))}
+                </div>
+              </>
             )}
-          </div>
-
-          {/* Quick action: Near Me — sort listings by distance from the user. */}
-          <div className="mx-auto mt-3 flex max-w-xl justify-center">
-            <button
-              onClick={toggleNearMe}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition ${
-                nearMe
-                  ? "border-[var(--trust)]/60 bg-[var(--trust)]/15 text-sky-200"
-                  : "border-white/12 bg-white/[0.04] text-white/70 hover:bg-white/[0.08]"
-              }`}
-            >
-              <Navigation size={13} className={nearMe && locStatus === "loading" ? "animate-pulse" : ""} />
-              {nearMe ? "Nearest to you" : "Near Me"}
-            </button>
-          </div>
+          </section>
         </div>
-
-        {/* ── Result count + sort ── */}
-        <div className="mx-auto mt-6 max-w-7xl">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-              {category === "SAVED" && <span className="mr-2 text-sky-200">Saved · </span>}
-              <span className="font-semibold text-white">{results.length}</span> propert{results.length !== 1 ? "ies" : "y"}
-            </p>
-            <label className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs text-white/80">
-              <SlidersHorizontal size={13} aria-hidden="true" className="text-white/50" />
-              <span className="sr-only">Sort properties</span>
-              <select
-                id="inventory-sort-select"
-                name="sort"
-                aria-label="Sort properties"
-                value={sort}
-                onChange={(e) => setSort(e.target.value as SortKey)}
-                className="bg-transparent outline-none [&>option]:bg-[#0a0d14]"
-              >
-                {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-              </select>
-            </label>
-          </div>
-        </div>
-
-        {/* ── Results ── */}
-        {loading ? (
-          <div className="mt-20 flex flex-col items-center gap-3 text-muted-foreground">
-            <div className="size-8 animate-spin rounded-full border-2 border-white/20 border-t-[var(--trust)]" />
-            <p className="text-sm">Loading properties…</p>
-          </div>
-        ) : results.length === 0 ? (
-          <p className="mt-16 text-center text-sm text-muted-foreground">
-            {category === "SAVED"
-              ? user
-                ? "No saved properties yet — tap the heart on a listing to save it."
-                : "Log in to save properties and see them here."
-              : "No properties match your search."}
-          </p>
-        ) : (
-          <>
-          <h2 className="sr-only">Property listings</h2>
-          <div className="mx-auto mt-6 grid max-w-7xl gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            {results.map((project) => (
-              <ListingCard
-                key={project._id}
-                project={project}
-                isPrime={!!project.isPrimeListing}
-                saved={saved.has(project._id)}
-                onToggleSaved={() => toggleSaved(project._id)}
-                onOpenScore={() => setScoreProject(project)}
-                offer={offerByProject.get(project._id) ?? null}
-                onOpenOffer={() => setOfferProject(project)}
-                onAddLead={!user || canAddLead ? () => openAddLead(project) : undefined}
-              />
-            ))}
-          </div>
-          </>
-        )}
       </main>
 
       {/* Truvi Score breakdown — opens as a popup right on the inventory page. */}
@@ -423,18 +478,13 @@ function ListingCard({
     `Hi Truvi Ventures, I'm interested in ${project.name} at ${project.location}, ${project.city}. Please share the details.`,
   );
 
-  const frame = isPrime
-    ? "linear-gradient(160deg, rgba(251,191,36,0.65), rgba(251,191,36,0.12) 45%, rgba(255,255,255,0.06) 85%)"
-    : "linear-gradient(160deg, rgba(255,255,255,0.18), rgba(59,130,246,0.18) 45%, rgba(255,255,255,0.04) 85%)";
-
   return (
     <div
-      className="group relative min-w-0 rounded-[22px] p-px transition-transform duration-200 hover:-translate-y-1"
-      style={{ background: frame }}
+      className={`group relative min-w-0 rounded-[24px] border bg-[#0a0d14] transition duration-300 hover:-translate-y-1 hover:shadow-[0_24px_55px_rgba(0,0,0,0.32)] ${isPrime ? "border-[#d4c39a]/35 hover:border-[#d4c39a]/65" : "border-white/10 hover:border-white/20"}`}
     >
-      <div className="overflow-hidden rounded-[21px] bg-[#0a0d14]">
+      <div className="flex h-full flex-col overflow-hidden rounded-[23px] bg-[#0a0d14]">
         {/* Media carousel (images + videos) → details */}
-        <div className="relative aspect-[16/11] w-full overflow-hidden">
+        <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#111720]">
           <MediaCarousel
             media={project.media}
             fallback={project.coverImageUrl}
@@ -443,7 +493,7 @@ function ListingCard({
             className="absolute inset-0 h-full w-full"
             thumb
           />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/5 to-black/25" />
           {project.availabilityStatus === "SOLD_OUT" && (
           <SoldOutBadge className="pointer-events-none absolute bottom-3 left-3 z-10 px-3.5 py-1.5 text-xs" />
           )}
@@ -451,7 +501,7 @@ function ListingCard({
           {/* Top badges */}
           <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap gap-1.5">
             {isPrime && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-black shadow-[0_4px_20px_rgba(251,191,36,0.35)]">
+                <span className="inline-flex items-center gap-1 rounded-full border border-[#f4e5ba]/35 bg-[#17150f]/85 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f1dfb3] shadow-lg backdrop-blur">
                 <Star size={9} fill="currentColor" /> Prime
               </span>
             )}
@@ -468,10 +518,13 @@ function ListingCard({
           </button>
 
           {/* Price + distance + verified on the media */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3">
-            <span className="inline-flex items-center rounded-full bg-white/95 px-3 py-1 font-display text-sm font-bold text-[#0a0d14] shadow-lg">
-              {priceBadge(project)}
-            </span>
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-4 sm:p-5">
+            <div className="min-w-0 rounded-xl border border-white/15 bg-black/45 px-3.5 py-2 backdrop-blur-md">
+              <span className="block text-[9px] font-semibold uppercase tracking-[0.18em] text-white/65">Starting from</span>
+              <span className="mt-0.5 block truncate font-display text-lg font-semibold leading-tight text-white drop-shadow sm:text-xl">
+                {priceBadge(project)}
+              </span>
+            </div>
             <div className="flex flex-col items-end gap-1">
               {distanceKm != null && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur">
@@ -488,10 +541,10 @@ function ListingCard({
         </div>
 
         {/* Body → details */}
-        <Link to={`/inventory/${project._id}/presentation`} className="block">
-          <div className="p-4">
+        <Link to={`/inventory/${project._id}/presentation`} className="block flex-1">
+          <div className="p-4 sm:p-5">
             <div className="flex items-start justify-between gap-2">
-              <h2 className="min-w-0 truncate font-display text-base font-semibold text-white">{project.name}</h2>
+              <h2 className="min-w-0 line-clamp-2 font-display text-lg font-semibold leading-snug text-white transition-colors group-hover:text-[#f0e2be]">{project.name}</h2>
               {(() => {
                 const score = project.truviScore ?? project.trustScore;
                 if (typeof score !== "number") return null;
@@ -500,39 +553,39 @@ function ListingCard({
                   <button
                     type="button"
                     onClick={(e) => { e.preventDefault(); e.stopPropagation(); onOpenScore(); }}
-                    className="inline-flex shrink-0 flex-col items-center rounded-xl border border-sky-400/30 bg-sky-500/10 px-2 py-1 leading-none text-sky-200 transition hover:bg-sky-500/20"
+                    className="inline-flex shrink-0 flex-col items-center rounded-xl border border-[#d4c39a]/25 bg-[#d4c39a]/[0.07] px-2.5 py-1.5 leading-none text-[#e7d9b5] transition hover:bg-[#d4c39a]/[0.13]"
                     title="Truvi Score — tap to see why"
                   >
-                    <span className="text-[8px] font-semibold uppercase tracking-[0.14em] text-sky-300/80">Truvi Score</span>
+                    <span className="text-[8px] font-semibold uppercase tracking-[0.14em] text-[#d4c39a]/75">Truvi Score</span>
                     <span className="mt-0.5 font-display text-sm font-bold text-white">{score}</span>
                   </button>
                 );
               })()}
             </div>
-            <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-white/65">
-              <MapPin size={12} className="shrink-0" />
+            <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-white/55">
+              <MapPin size={12} className="shrink-0 text-[#d4c39a]" />
               <span className="min-w-0 truncate">{project.location}, {project.city}{devName ? ` · ${devName}` : ""}</span>
             </p>
 
             {/* Meta chips */}
-            <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px] text-white/70">
-              {typeLabel && <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5">{typeLabel}</span>}
-              {possessionYear && <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5">Possession {possessionYear}</span>}
+            <div className="mt-4 flex flex-wrap gap-1.5 text-[10px] text-white/70">
+              {typeLabel && <span className="rounded-full border border-white/10 bg-white/[0.035] px-2.5 py-1">{typeLabel}</span>}
+              {possessionYear && <span className="rounded-full border border-white/10 bg-white/[0.035] px-2.5 py-1">Possession {possessionYear}</span>}
               {(() => {
                 // Server-computed: declared total → largest unit number entered →
                 // counted rows. Label as "plots" for plotted/land projects.
                 const count = project.plotCount ?? project.totalUnits ?? project.unitCount ?? 0;
                 if (count <= 0) return null;
                 const noun = project.projectType === "PLOTTED" || project.projectType === "LAND" ? "plots" : "units";
-                return <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5">{count} {noun}</span>;
+                return <span className="rounded-full border border-white/10 bg-white/[0.035] px-2.5 py-1">{count} {noun}</span>;
               })()}
               {(project.unitCount ?? 0) > 0 && (
-                <span className={`rounded-md border px-2 py-0.5 ${project.availabilityStatus === "SOLD_OUT" ? "border-red-400/30 bg-red-500/10 text-red-200" : "border-emerald-400/25 bg-emerald-500/10 text-emerald-200"}`}>
+                <span className={`rounded-full border px-2.5 py-1 ${project.availabilityStatus === "SOLD_OUT" ? "border-red-400/30 bg-red-500/10 text-red-200" : "border-emerald-400/25 bg-emerald-500/10 text-emerald-200"}`}>
                   {project.availabilityStatus === "SOLD_OUT" ? "Project sold out" : `${project.availableUnits ?? 0} available`}
                 </span>
               )}
               {typeof project.viewCount === "number" && project.viewCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5"><Eye size={10} /> {project.viewCount}</span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.035] px-2.5 py-1"><Eye size={10} /> {project.viewCount}</span>
               )}
             </div>
 
@@ -541,19 +594,19 @@ function ListingCard({
         </Link>
 
         {/* Actions row */}
-        <div className="flex items-center gap-2 border-t border-white/8 p-3">
+        <div className="mt-auto flex items-center gap-2 border-t border-white/[0.08] p-3.5">
           <a
             href={`https://wa.me/${WA_NUMBER}?text=${waText}`}
             target="_blank"
             rel="noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[var(--trust)] to-[#2563eb] py-2.5 text-xs font-semibold text-white transition hover:shadow-[0_0_22px_rgba(59,130,246,0.35)]"
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-[#d4c39a]/30 bg-[#d4c39a]/[0.09] py-2.5 text-xs font-semibold text-[#f0e2be] transition hover:border-[#d4c39a]/55 hover:bg-[#d4c39a]/[0.15]"
           >
             <MessageCircle size={14} /> Contact
           </a>
           <Link
             to={`/inventory/${project._id}/presentation`}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] py-2.5 text-xs font-semibold text-white transition hover:bg-white/[0.08]"
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-white/12 bg-white/[0.025] py-2.5 text-xs font-semibold text-white/80 transition hover:bg-white/[0.07] hover:text-white"
           >
             View <ArrowRight size={13} />
           </Link>
