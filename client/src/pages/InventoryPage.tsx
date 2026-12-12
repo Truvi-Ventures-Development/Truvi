@@ -252,7 +252,7 @@ export default function InventoryPage() {
                   <span className="h-px w-8 bg-sky-300/70" /> Truvi verified collection
                 </p>
                 <h1 className="mt-4 max-w-2xl font-display text-[2.65rem] font-medium leading-[1.04] tracking-[-0.035em] text-white sm:text-5xl lg:text-[3.7rem]">
-                  Find a place <span className="text-sky-200">worth owning.</span>
+                  Find a place <span className="text-gradient-trust">worth owning.</span>
                 </h1>
                 <p className="mt-4 max-w-xl text-sm leading-6 text-white/65 sm:text-base sm:leading-7">
                   Explore considered projects with verified details, live availability, and a real team ready to help.
@@ -328,8 +328,8 @@ export default function InventoryPage() {
                   {search.trim() ? ` for “${search.trim()}”` : ""}
                 </p>
               </div>
-              <label className="inline-flex h-11 items-center gap-2 rounded-full border border-white/12 bg-white/[0.035] px-4 text-xs text-white/75 transition focus-within:border-sky-400/45">
-                <SlidersHorizontal size={14} aria-hidden="true" className="text-sky-300" />
+              <label className="inline-flex h-11 items-center gap-2 rounded-full border border-white/12 bg-white/[0.035] px-4 text-xs text-white/75 transition focus-within:border-white/20">
+                <SlidersHorizontal size={14} aria-hidden="true" className="text-white/50" />
                 <span className="sr-only">Sort properties</span>
                 <select
                   id="inventory-sort-select"
@@ -480,9 +480,14 @@ function ListingCard({
 
   return (
     <div
-      className={`group relative min-w-0 rounded-[24px] border bg-[#0a0d14] transition duration-300 hover:-translate-y-1 hover:shadow-[0_24px_55px_rgba(0,0,0,0.32)] ${isPrime ? "border-amber-400/35 hover:border-amber-300/65" : "border-white/10 hover:border-sky-400/35"}`}
+      className="group relative min-w-0 rounded-[22px] p-px transition-transform duration-300 hover:-translate-y-1 hover:shadow-[0_24px_55px_rgba(0,0,0,0.32)]"
+      style={{
+        background: isPrime
+          ? "linear-gradient(160deg, rgba(251,191,36,0.65), rgba(251,191,36,0.12) 45%, rgba(255,255,255,0.06) 85%)"
+          : "linear-gradient(160deg, rgba(255,255,255,0.18), rgba(59,130,246,0.18) 45%, rgba(255,255,255,0.04) 85%)",
+      }}
     >
-      <div className="flex h-full flex-col overflow-hidden rounded-[23px] bg-[#0a0d14]">
+      <div className="flex h-full flex-col overflow-hidden rounded-[21px] bg-[#0a0d14]">
         {/* Media carousel (images + videos) → details */}
         <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#111720]">
           <MediaCarousel
@@ -501,7 +506,7 @@ function ListingCard({
           {/* Top badges */}
           <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap gap-1.5">
             {isPrime && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#f4e5ba]/35 bg-[#17150f]/85 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#f1dfb3] shadow-lg backdrop-blur">
+                <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-black shadow-[0_4px_20px_rgba(251,191,36,0.35)]">
                 <Star size={9} fill="currentColor" /> Prime
               </span>
             )}
@@ -519,12 +524,9 @@ function ListingCard({
 
           {/* Price + distance + verified on the media */}
           <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-4 sm:p-5">
-            <div className="min-w-0 rounded-xl border border-white/15 bg-black/45 px-3.5 py-2 backdrop-blur-md">
-              <span className="block text-[9px] font-semibold uppercase tracking-[0.18em] text-white/65">Starting from</span>
-              <span className="mt-0.5 block truncate font-display text-lg font-semibold leading-tight text-white drop-shadow sm:text-xl">
-                {priceBadge(project)}
-              </span>
-            </div>
+            <span className="inline-flex items-center rounded-full bg-white/95 px-3 py-1 font-display text-sm font-bold text-[#0a0d14] shadow-lg">
+              {priceBadge(project)}
+            </span>
             <div className="flex flex-col items-end gap-1">
               {distanceKm != null && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur">
@@ -544,7 +546,7 @@ function ListingCard({
         <Link to={`/inventory/${project._id}/presentation`} className="block flex-1">
           <div className="p-4 sm:p-5">
             <div className="flex items-start justify-between gap-2">
-              <h2 className="min-w-0 line-clamp-2 font-display text-lg font-semibold leading-snug text-white transition-colors group-hover:text-sky-100">{project.name}</h2>
+              <h2 className="min-w-0 line-clamp-2 font-display text-lg font-semibold leading-snug text-white">{project.name}</h2>
               {(() => {
                 const score = project.truviScore ?? project.trustScore;
                 if (typeof score !== "number") return null;
@@ -563,7 +565,7 @@ function ListingCard({
               })()}
             </div>
             <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-white/55">
-              <MapPin size={12} className="shrink-0 text-sky-300" />
+              <MapPin size={12} className="shrink-0" />
               <span className="min-w-0 truncate">{project.location}, {project.city}{devName ? ` · ${devName}` : ""}</span>
             </p>
 
