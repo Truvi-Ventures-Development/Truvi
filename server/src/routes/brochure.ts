@@ -39,11 +39,22 @@ function diskPathFor(fileUrl: string): string | null {
   try {
     const name = path.basename(new URL(fileUrl).pathname);
     if (!name || name.includes("..")) return null;
-    return path.join(getPublicUploadDir(), name);
+    const candidates = [
+      path.join(getPublicUploadDir(), name),
+      // Brochures uploaded through the older presentation endpoint may still
+      // live in the repository-level folder used before upload paths aligned.
+      path.resolve(__dirname, "../../../uploads", name),
+    ];
+    return candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0];
   } catch {
     // Not a full URL — treat as a bare filename.
     const name = path.basename(fileUrl);
-    return name ? path.join(getPublicUploadDir(), name) : null;
+    if (!name) return null;
+    const candidates = [
+      path.join(getPublicUploadDir(), name),
+      path.resolve(__dirname, "../../../uploads", name),
+    ];
+    return candidates.find((candidate) => fs.existsSync(candidate)) ?? candidates[0];
   }
 }
 
@@ -157,7 +168,8 @@ router.get("/projects/:projectId/brochure", optionalAuth, async (req: AuthedRequ
   if (!isValidId(projectId)) return res.status(400).json({ error: "Invalid project id" });
   const asset = await activeBrochure(projectId);
   if (!asset) return res.json({ exists: false });
-  const body: any = { exists: true, ...publicMeta(asset) };
+  const filePath = diskPathFor(asset.fileUrl);
+  const body: any = { exists: true, fileAvailable: Boolean(filePath && fs.existsSync(filePath)), ...publicMeta(asset) };
   // Admins also get the live analytics inline.
   if (req.user?.role === "ADMIN") body.analytics = await analyticsFor(projectId);
   res.json(body);

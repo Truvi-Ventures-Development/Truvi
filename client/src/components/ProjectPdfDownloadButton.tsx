@@ -244,9 +244,9 @@ export default function ProjectPdfDownloadButton({
       type="button"
       onClick={openReport}
       className={`inline-flex w-fit items-center gap-2 rounded-full border border-sky-300/40 bg-sky-500/10 px-4 py-2.5 text-sm font-semibold text-sky-100 transition hover:bg-sky-500/20 ${className}`}
-      title="Create a printable PDF with project details, published units, project media and a short Truvi terms summary"
+      title="Opens the print dialog. Choose Save as PDF to download the project details, media and short Truvi terms summary."
     >
-      <Download size={15} /> Download project PDF
+      <Download size={15} /> Save project PDF
     </button>
   );
 }

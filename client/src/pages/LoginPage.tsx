@@ -5,7 +5,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { dashboardPath } from "@/lib/rolePaths";
 import { Input, Label, PasswordInput } from "@/components/ui/primitives";
 import { OtpStep } from "@/components/auth/OtpStep";
-import { AuthCard } from "@/components/auth/AuthShell";
+import { AuthCard, AuthShowcaseLayout } from "@/components/auth/AuthShell";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { Loader2 } from "lucide-react";
 
@@ -143,14 +143,14 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center px-4 py-12">
-
-      <motion.div
-        initial={{ opacity: 0, y: 24, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-        className="relative w-full max-w-sm"
-      >
+    <main className="relative min-h-[calc(100dvh-5rem)] px-4 pb-10 pt-5 sm:px-6 sm:pt-6 lg:px-8">
+      <AuthShowcaseLayout>
+        <motion.div
+          initial={{ opacity: 0, y: 24, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
+          className="relative w-full max-w-md"
+        >
         <AuthCard>
             {otpPhase ? (
               <OtpStep
@@ -235,7 +235,8 @@ export default function LoginPage() {
             </>
             )}
         </AuthCard>
-      </motion.div>
+        </motion.div>
+      </AuthShowcaseLayout>
     </main>
   );
 }

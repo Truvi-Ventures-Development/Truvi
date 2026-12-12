@@ -6,6 +6,7 @@ import BrochureViewer from "@/components/BrochureViewer";
 
 interface BrochureMeta {
   exists: boolean;
+  fileAvailable?: boolean;
   fileName?: string;
   sizeBytes?: number;
 }
@@ -42,13 +43,21 @@ export default function BrochureActions({ projectId, projectName, className = ""
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
     } catch (err: any) {
-      toast.error(err?.response?.status === 401 ? "Please sign in to download the brochure." : "Download failed.");
+      const status = err?.response?.status;
+      toast.error(status === 401
+        ? "Please sign in to download the brochure."
+        : status === 404
+          ? "This brochure is unavailable. Please ask the project team to upload it again."
+          : "Could not download the brochure. Please try again.");
     } finally {
       setDownloading(false);
     }
   }
 
   if (!meta?.exists) return null;
+  if (meta.fileAvailable === false) {
+    return <p className={`text-sm text-white/55 ${className}`}>The brochure is temporarily unavailable. Please contact Truvi.</p>;
+  }
 
   return (
     <>
