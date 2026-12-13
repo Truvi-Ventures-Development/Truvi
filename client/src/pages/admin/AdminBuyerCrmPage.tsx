@@ -6,6 +6,7 @@ import {
   Activity,
   AlertCircle,
   BarChart3,
+  Bot,
   Building2,
   CheckCircle2,
   ChevronLeft,
@@ -69,6 +70,7 @@ type Lead = {
   purchaseTimeline: string | null;
   requirement: string | null;
   contactConsent: boolean;
+  contactConsentAt: string | null;
   consentBasis: string | null;
   formAnswers?: Record<string, string> | null;
   nextFollowUpAt: string | null;
@@ -243,6 +245,9 @@ interface CallRow {
   developerName: string | null;
   cpName: string | null;
   status: string;
+  provider: string;
+  aiSummary: string | null;
+  hasTranscript: boolean;
   virtualNumber: string | null;
   durationSec: number | null;
   startedAt: string | null;
@@ -251,12 +256,39 @@ interface CallRow {
   createdAt: string | null;
 }
 
+type CallAutomationSnapshot = {
+  settings: { autoCallNewLeads: boolean; workingStart: string; workingEnd: string; timezone: string };
+  config: { configured: boolean; bolnaConfigured: boolean; webhookConfigured: boolean; missing: string[] };
+  pendingJobs: number;
+  failedJobs: number;
+  followUpLeads: Array<{
+    _id: string;
+    fullName: string;
+    status: string;
+    interestLevel: string;
+    followUpReason: string | null;
+    lastAiCallSummary: string | null;
+    nextFollowUpAt: string | null;
+    contactConsent: boolean;
+    contactConsentAt: string | null;
+    projectName: string | null;
+    assignedToId: string | null;
+  }>;
+};
+
+type CallDetail = {
+  id: string;
+  aiSummary: string | null;
+  transcript: string | null;
+  extractedData: Record<string, unknown> | null;
+};
+
 const CALL_STATUSES = ["", "CONNECTED", "COMPLETED", "IN_PROGRESS", "RINGING", "INITIATED", "MISSED", "NO_ANSWER", "BUSY", "FAILED", "CANCELED"];
 
 const blankForm = () => ({
   fullName: "", phone: "", email: "", source: "META_AD" as Source, projectId: "", propertyType: "", preferredLocation: "",
   budgetRange: "", purchasePurpose: "", purchaseTimeline: "", requirement: "", nextFollowUpAt: "", assignedToIds: [] as string[],
-  contactConsent: true, consentBasis: "Direct online lead form consent",
+  contactConsent: false, consentBasis: "",
 });
 
 function leadAssignees(row: Lead): Array<{ _id: string; name: string }> {
@@ -295,6 +327,12 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
 
   // Calls state
   const [callRows, setCallRows] = useState<CallRow[]>([]);
+  const [callAutomation, setCallAutomation] = useState<CallAutomationSnapshot | null>(null);
+  const [automationLoading, setAutomationLoading] = useState(false);
+  const [automationSaving, setAutomationSaving] = useState(false);
+  const [aiQueueingLeadId, setAiQueueingLeadId] = useState<string | null>(null);
+  const [callDetail, setCallDetail] = useState<CallDetail | null>(null);
+  const [callDetailLoadingId, setCallDetailLoadingId] = useState<string | null>(null);
   const [callLoading, setCallLoading] = useState(false);
   const [callStatus, setCallStatus] = useState("");
   const [callFrom, setCallFrom] = useState("");
@@ -321,9 +359,72 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
     }
   }, [callStatus, callFrom, callTo]);
 
+  const loadCallAutomation = useCallback(async () => {
+    setAutomationLoading(true);
+    try {
+      const res = await api.get("/admin/calls/automation");
+      setCallAutomation(res.data);
+    } catch {
+      // Non-admin CRM views do not have access to the autonomous-call controls.
+    } finally {
+      setAutomationLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (tab === "calls") void loadCalls();
-  }, [tab, loadCalls]);
+    if (tab === "calls") {
+      void loadCalls();
+      void loadCallAutomation();
+    }
+  }, [tab, loadCalls, loadCallAutomation]);
+
+  async function setAutoCalling(enabled: boolean) {
+    setAutomationSaving(true);
+    try {
+      const res = await api.patch("/admin/calls/automation", { autoCallNewLeads: enabled });
+      setCallAutomation((current) => current ? { ...current, settings: res.data.settings, config: res.data.config } : current);
+      toast.success(enabled ? "Automatic calls enabled for new consented leads." : "Automatic calls paused.");
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || "Could not update the automatic-calling setting.");
+    } finally {
+      setAutomationSaving(false);
+    }
+  }
+
+  async function queueAiCall(leadId: string) {
+    setAiQueueingLeadId(leadId);
+    try {
+      const res = await api.post(`/admin/leads/${leadId}/ai-call`);
+      toast.success(res.data.message || "AI call queued for the next allowed calling time.");
+      await Promise.all([loadCallAutomation(), loadCalls()]);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || "Could not queue this AI call.");
+    } finally {
+      setAiQueueingLeadId(null);
+    }
+  }
+
+  async function completeAiFollowUp(leadId: string) {
+    try {
+      await api.post(`/buyer-crm/admin/leads/${leadId}/follow-up/complete`);
+      toast.success("Follow-up marked complete.");
+      await loadCallAutomation();
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || "Could not complete this follow-up.");
+    }
+  }
+
+  async function loadCallDetail(callId: string) {
+    setCallDetailLoadingId(callId);
+    try {
+      const res = await api.get(`/admin/calls/${callId}`);
+      setCallDetail(res.data.call);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || "Could not load the AI call transcript.");
+    } finally {
+      setCallDetailLoadingId(null);
+    }
+  }
 
   async function playRecording(id: string) {
     if (playingId === id && audioRef.current) {
@@ -1603,6 +1704,18 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                                 {dialingLeadId === row._id ? <Loader2 size={11} className="animate-spin" /> : <Phone size={11} />}
                                 {dialingLeadId === row._id ? "Starting…" : "Call"}
                               </button>
+                              {isAdmin && row.contactConsent && (
+                                <button
+                                  type="button"
+                                  onClick={() => void queueAiCall(row._id)}
+                                  disabled={aiQueueingLeadId === row._id || !row.contactConsentAt || !callAutomation?.config.configured}
+                                  title={!row.contactConsentAt ? "Re-record the buyer's permission before calling" : callAutomation?.config.missing.length ? `Complete server setup: ${callAutomation.config.missing.join(", ")}` : "Queue a consented AI-assisted call"}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-violet-400/25 bg-violet-400/10 px-2.5 py-1 text-xs text-violet-200 hover:bg-violet-400/20 disabled:cursor-not-allowed disabled:opacity-50 transition"
+                                >
+                                  {aiQueueingLeadId === row._id ? <Loader2 size={11} className="animate-spin" /> : <Bot size={11} />}
+                                  AI call
+                                </button>
+                              )}
                             </div>
                           </td>
 
@@ -1735,6 +1848,88 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
       ) : (
         /* Native Calls & Telephony Tab */
         <div className="space-y-4">
+          {isAdmin && callAutomation && (
+            <section className={`${panelClass} space-y-4 p-4`}>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <Bot size={17} className="text-violet-300" />
+                    <h3 className="text-sm font-semibold">AI lead calling</h3>
+                    <span className={`rounded-full border px-2 py-0.5 text-[10px] ${callAutomation.settings.autoCallNewLeads ? "border-emerald-400/25 bg-emerald-400/10 text-emerald-200" : "border-white/10 bg-white/5 text-muted-foreground"}`}>
+                      {callAutomation.settings.autoCallNewLeads ? "Automatic calls on" : "Paused"}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    New leads with recorded permission only · {callAutomation.settings.workingStart}–{callAutomation.settings.workingEnd} IST · one retry after two hours if unanswered.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void setAutoCalling(!callAutomation.settings.autoCallNewLeads)}
+                  disabled={automationSaving || (!callAutomation.settings.autoCallNewLeads && !callAutomation.config.configured)}
+                  className={`rounded-lg px-3 py-2 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${callAutomation.settings.autoCallNewLeads ? "border border-rose-400/25 bg-rose-400/10 text-rose-200 hover:bg-rose-400/20" : "bg-primary text-primary-foreground hover:opacity-90"}`}
+                >
+                  {automationSaving ? "Saving…" : callAutomation.settings.autoCallNewLeads ? "Pause automatic calls" : "Enable automatic calls"}
+                </button>
+              </div>
+
+              {!callAutomation.config.configured && (
+                <div className="rounded-xl border border-amber-400/20 bg-amber-400/[0.05] p-3 text-xs">
+                  <p className="font-semibold text-amber-200">Calling provider setup is incomplete. No AI calls can be placed yet.</p>
+                  <p className="mt-1 text-muted-foreground">Add these server environment settings, set the Bolna webhook to <code className="text-foreground">/api/calls/webhook/bolna?token=YOUR_TELEPHONY_WEBHOOK_TOKEN</code>, then restart the server:</p>
+                  <p className="mt-1 font-mono text-[11px] text-amber-100">{callAutomation.config.missing.join(" · ")}</p>
+                </div>
+              )}
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Queue</p>
+                  <p className="mt-1 text-lg font-semibold">{callAutomation.pendingJobs} pending <span className="text-sm font-normal text-muted-foreground">· {callAutomation.failedJobs} failed</span></p>
+                </div>
+                <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Safety</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Calls require recorded buyer consent and a valid Indian mobile. Calls outside the allowed hours wait until the next window.</p>
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2 flex items-center justify-between gap-2">
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Interested buyers needing follow-up</h4>
+                  <button type="button" onClick={() => void loadCallAutomation()} disabled={automationLoading} className="text-xs text-sky-300 hover:text-sky-200">Refresh</button>
+                </div>
+                {callAutomation.followUpLeads.length ? (
+                  <div className="overflow-x-auto rounded-xl border border-white/10">
+                    <table className="w-full min-w-[720px] text-left text-xs">
+                      <thead className="border-b border-white/10 text-[10px] uppercase tracking-wide text-muted-foreground">
+                        <tr><th className="p-2.5">Buyer</th><th className="p-2.5">Interest</th><th className="p-2.5">Follow-up</th><th className="p-2.5">Next action</th></tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/5">
+                        {callAutomation.followUpLeads.map((lead) => {
+                          const hasConsent = lead.contactConsent && Boolean(lead.contactConsentAt);
+                          return (
+                            <tr key={lead._id}>
+                              <td className="p-2.5"><p className="font-medium">{lead.fullName}</p><p className="mt-0.5 text-muted-foreground">{lead.projectName || "General requirement"}</p></td>
+                              <td className="p-2.5">{lead.interestLevel}</td>
+                              <td className="max-w-sm p-2.5 text-muted-foreground">{lead.followUpReason || lead.lastAiCallSummary || "Follow-up requested"}</td>
+                              <td className="p-2.5">
+                                <div className="flex flex-wrap gap-1.5">
+                                  <button type="button" onClick={() => void queueAiCall(lead._id)} disabled={!hasConsent || !callAutomation.config.configured || aiQueueingLeadId === lead._id} title={!hasConsent ? "A recorded contact permission is required" : undefined} className="rounded-lg border border-violet-400/25 bg-violet-400/10 px-2.5 py-1.5 text-violet-100 hover:bg-violet-400/20 disabled:cursor-not-allowed disabled:opacity-45">
+                                    {aiQueueingLeadId === lead._id ? "Queueing…" : hasConsent ? "Queue AI call" : "Consent missing"}
+                                  </button>
+                                  <button type="button" onClick={() => void completeAiFollowUp(lead._id)} className="rounded-lg border border-white/10 px-2.5 py-1.5 text-muted-foreground hover:bg-white/5">Done</button>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : <p className="rounded-xl border border-dashed border-white/10 p-4 text-xs text-muted-foreground">No AI-qualified buyers are waiting for follow-up.</p>}
+              </div>
+            </section>
+          )}
+
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className={`${panelClass} p-4`}>
               <p className="text-2xl font-bold">{callRows.length}</p>
@@ -1836,6 +2031,12 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                       <td className="p-3 font-medium">
                         <p>{c.projectName || <span className="text-muted-foreground">—</span>}</p>
                         {c.leadName && <p className="mt-1 text-xs text-muted-foreground">Buyer: {c.leadName}</p>}
+                        {c.aiSummary && <p className="mt-1 max-w-sm text-[11px] font-normal text-muted-foreground">{c.aiSummary}</p>}
+                        {c.hasTranscript && (
+                          <button type="button" onClick={() => void loadCallDetail(c.id)} disabled={callDetailLoadingId === c.id} className="mt-1 text-[11px] font-medium text-sky-300 hover:text-sky-200 disabled:opacity-50">
+                            {callDetailLoadingId === c.id ? "Loading transcript…" : callDetail?.id === c.id ? "Refresh transcript" : "View transcript"}
+                          </button>
+                        )}
                       </td>
                       <td className="p-3">{c.employeeName || c.cpName || "Staff"}</td>
                       <td className="p-3">{c.leadName || c.developerName || "Lead / Developer"}</td>
@@ -1885,6 +2086,22 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
               </tbody>
             </table>
           </div>
+          {callDetail && (
+            <section className={`${panelClass} space-y-3 p-4`}>
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold">AI call notes & transcript</h3>
+                <button type="button" onClick={() => setCallDetail(null)} className="rounded-lg border border-white/10 px-2.5 py-1 text-xs hover:bg-white/5">Close</button>
+              </div>
+              {callDetail.aiSummary && <p className="text-sm text-muted-foreground">{callDetail.aiSummary}</p>}
+              <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-xl border border-white/10 bg-black/20 p-3 text-xs leading-relaxed text-muted-foreground">{callDetail.transcript || "No transcript was returned by the provider."}</pre>
+              {callDetail.extractedData && Object.keys(callDetail.extractedData).length > 0 && (
+                <details className="text-xs">
+                  <summary className="cursor-pointer text-sky-300">Structured call answers</summary>
+                  <pre className="mt-2 max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-white/10 bg-black/20 p-3 text-muted-foreground">{JSON.stringify(callDetail.extractedData, null, 2)}</pre>
+                </details>
+              )}
+            </section>
+          )}
         </div>
       )}
 

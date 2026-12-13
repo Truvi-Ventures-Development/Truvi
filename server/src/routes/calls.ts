@@ -1,13 +1,24 @@
 import { Router } from "express";
+import fs from "node:fs";
 import { isWebhookTokenValid } from "../lib/webhookToken";
 import { trustedExotelRecordingUrl } from "../lib/trustedExotelRecordingUrl";
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import { getDb } from "../config/db";
-import { buyerCrmLeads, calls, projects, users, CallStatus } from "../db/schema";
+import { automationJobs, buyerCrmLeadAssignments, buyerCrmLeads, calls, projects, users, CallStatus } from "../db/schema";
 import { authenticate, requireRole, AuthedRequest } from "../middleware/auth";
 import { isValidId } from "../lib/ids";
 import { getEnv } from "../config/env";
 import { getTelephonyProvider } from "../services/telephony";
+import {
+  applyBolnaWebhook,
+  enqueueManualAiCall,
+  getBolnaRecordingBody,
+  getCallAutomationDashboard,
+  getCallAutomationSettings,
+  getCallAutomationConfigStatus,
+  getPrivateRecording,
+  updateCallAutomationSettings,
+} from "../services/callAutomation";
 
 
 const MAX_RECORDING_BYTES = 100 * 1024 * 1024;
@@ -119,6 +130,54 @@ router.get("/employee/calls", authenticate, requireRole("EMPLOYEE"), async (req:
     })),
     total: rows.length,
   });
+});
+
+// ── Admin control center for consent-gated AI calling ───────────────────────
+router.get("/admin/calls/automation", authenticate, requireRole("ADMIN"), async (_req, res) => {
+  res.json(await getCallAutomationDashboard());
+});
+
+router.patch("/admin/calls/automation", authenticate, requireRole("ADMIN"), async (req: AuthedRequest, res) => {
+  if (typeof req.body?.autoCallNewLeads !== "boolean") {
+    return res.status(400).json({ error: "Choose whether automatic calls on new consented leads are enabled." });
+  }
+  try {
+    const settings = await updateCallAutomationSettings({
+      autoCallNewLeads: req.body.autoCallNewLeads,
+      updatedById: req.user!.userId,
+    });
+    return res.json({ settings, config: getCallAutomationConfigStatus() });
+  } catch (error) {
+    return res.status(409).json({ error: error instanceof Error ? error.message : "Could not update calling settings." });
+  }
+});
+
+router.post("/admin/leads/:id/ai-call", authenticate, requireRole("ADMIN"), async (req: AuthedRequest, res) => {
+  if (!isValidId(req.params.id)) return res.status(404).json({ error: "Buyer lead not found." });
+  const db = getDb();
+  const [lead] = await db.select().from(buyerCrmLeads).where(eq(buyerCrmLeads._id, req.params.id)).limit(1);
+  if (!lead) return res.status(404).json({ error: "Buyer lead not found." });
+  try {
+    const job = await enqueueManualAiCall(lead, req.user!.userId);
+    return res.status(202).json({ jobId: job._id, runAt: job.runAt.toISOString(), message: "AI call queued for the next allowed calling time." });
+  } catch (error) {
+    return res.status(409).json({ error: error instanceof Error ? error.message : "Could not queue this AI call." });
+  }
+});
+
+// Bolna sends status events to this URL. The shared token is never returned by
+// the API and the event body is only used after checking its execution ID.
+router.post("/calls/webhook/bolna", async (req, res) => {
+  const token = getEnv().telephony.webhookToken;
+  if (!token) return res.status(503).json({ error: "Call status webhook is not configured." });
+  if (!isWebhookTokenValid(req.query.token, token)) return res.status(401).json({ error: "Unauthorized." });
+  try {
+    await applyBolnaWebhook({ ...req.body, ...req.query });
+    return res.json({ ok: true });
+  } catch (error) {
+    console.warn("Bolna call webhook processing failed.", error instanceof Error ? error.message : "");
+    return res.status(200).json({ ok: true });
+  }
 });
 
 function callbackUrl(): string {
@@ -305,7 +364,7 @@ router.get("/admin/calls/:callId", authenticate, requireRole("ADMIN"), async (re
   const db = getDb();
   const [row] = await db.select().from(calls).where(eq(calls._id, callId));
   if (!row) return res.status(404).json({ error: "Call not found" });
-  res.json({ call: serializeCall(row) });
+  res.json({ call: { ...serializeCall(row), transcript: row.transcript, extractedData: row.extractedData } });
 });
 
 // ── Admin: stream a call recording (proxied — provider URL never exposed) ────
@@ -314,9 +373,32 @@ router.get("/admin/calls/:callId/recording", authenticate, requireRole("ADMIN"),
   if (!isValidId(callId)) return res.status(400).json({ error: "Invalid call id" });
   const db = getDb();
   const [row] = await db.select().from(calls).where(eq(calls._id, callId));
-  if (!row || !row.recordingUrl) return res.status(404).json({ error: "No recording available" });
+  if (!row) return res.status(404).json({ error: "No recording available" });
 
   try {
+    if (row.recordingStoragePath) {
+      const recording = await getPrivateRecording(row.recordingStoragePath);
+      if (recording) {
+        res.setHeader("Content-Type", recording.mimeType);
+        res.setHeader("Cache-Control", "private, no-store");
+        const stream = fs.createReadStream(recording.path);
+        stream.on("error", () => res.destroy());
+        stream.pipe(res);
+        return;
+      }
+    }
+    if (!row.recordingUrl) return res.status(404).json({ error: "No recording available" });
+
+    if (row.provider === "bolna") {
+      const recording = await getBolnaRecordingBody(row.recordingUrl);
+      if (!recording) return res.status(502).json({ error: "Couldn't fetch the recording from the calling provider." });
+      res.setHeader("Content-Type", recording.mimeType);
+      res.setHeader("Content-Length", String(recording.bytes.length));
+      res.setHeader("Cache-Control", "private, no-store");
+      res.end(recording.bytes);
+      return;
+    }
+
     const e = getEnv().telephony.exotel;
     const authorization = row.provider === "exotel" && e.apiKey && e.apiToken
       ? `Basic ${Buffer.from(`${e.apiKey}:${e.apiToken}`).toString("base64")}`
@@ -353,7 +435,9 @@ function serializeCall(c: typeof calls.$inferSelect) {
     startedAt: c.startedAt ? c.startedAt.toISOString() : null,
     endedAt: c.endedAt ? c.endedAt.toISOString() : null,
     durationSec: c.durationSec,
-    hasRecording: !!c.recordingUrl,
+    hasRecording: !!(c.recordingStoragePath || c.recordingUrl),
+    aiSummary: c.aiSummary,
+    hasTranscript: Boolean(c.transcript),
     createdAt: c.createdAt ? c.createdAt.toISOString() : null,
   };
 }

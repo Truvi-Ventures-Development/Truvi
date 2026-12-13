@@ -212,6 +212,11 @@ async function ensureSchema(db: Db): Promise<void> {
     `ALTER TABLE "calls" ALTER COLUMN "developer_id" DROP NOT NULL`,
     `ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "buyer_crm_lead_id" uuid`,
     `ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "employee_id" uuid REFERENCES "users"("id") ON DELETE SET NULL`,
+    `ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "automation_job_id" uuid`,
+    `ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "recording_storage_path" text`,
+    `ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "transcript" text`,
+    `ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "ai_summary" text`,
+    `ALTER TABLE "calls" ADD COLUMN IF NOT EXISTS "extracted_data" jsonb`,
     `CREATE INDEX IF NOT EXISTS "calls_project_idx" ON "calls" ("project_id", "created_at")`,
     `CREATE INDEX IF NOT EXISTS "calls_developer_idx" ON "calls" ("developer_id", "created_at")`,
     `CREATE INDEX IF NOT EXISTS "calls_cp_idx" ON "calls" ("cp_id", "created_at")`,
@@ -2028,8 +2033,49 @@ async function ensureSchema(db: Db): Promise<void> {
     `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "is_duplicate" boolean NOT NULL DEFAULT false`,
     `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "duplicate_count" integer NOT NULL DEFAULT 1`,
     `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "form_answers" jsonb`,
+    `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "contact_consent_at" timestamptz`,
+    `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "interest_level" text NOT NULL DEFAULT 'UNKNOWN'`,
+    `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "follow_up_required" boolean NOT NULL DEFAULT false`,
+    `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "follow_up_reason" text`,
+    `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "last_ai_call_summary" text`,
+    `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "last_call_outcome" text`,
+    `ALTER TABLE "buyer_crm_leads" ADD COLUMN IF NOT EXISTS "ai_attempt_count" integer NOT NULL DEFAULT 0`,
     `CREATE INDEX IF NOT EXISTS "buyer_crm_leads_campaign_idx" ON "buyer_crm_leads" ("provider_campaign_name")`,
     `CREATE INDEX IF NOT EXISTS "buyer_crm_leads_form_idx" ON "buyer_crm_leads" ("provider_form_id")`,
+    `CREATE TABLE IF NOT EXISTS "automation_jobs" (
+       "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+       "lead_id" uuid NOT NULL REFERENCES "buyer_crm_leads"("id") ON DELETE CASCADE,
+       "job_type" text NOT NULL,
+       "status" text NOT NULL DEFAULT 'PENDING',
+       "dedupe_key" text NOT NULL,
+       "run_at" timestamptz NOT NULL DEFAULT now(),
+       "attempt_count" integer NOT NULL DEFAULT 0,
+       "max_attempts" integer NOT NULL DEFAULT 2,
+       "last_error" text,
+       "payload" jsonb NOT NULL DEFAULT '{}'::jsonb,
+       "created_at" timestamptz NOT NULL DEFAULT now(),
+       "updated_at" timestamptz NOT NULL DEFAULT now()
+     )`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS "automation_jobs_dedupe_uidx" ON "automation_jobs" ("dedupe_key")`,
+    `CREATE INDEX IF NOT EXISTS "automation_jobs_due_idx" ON "automation_jobs" ("status", "run_at")`,
+    `CREATE INDEX IF NOT EXISTS "automation_jobs_lead_idx" ON "automation_jobs" ("lead_id", "created_at")`,
+    `DO $$ BEGIN
+       IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'calls_automation_job_id_fkey') THEN
+         ALTER TABLE "calls" ADD CONSTRAINT "calls_automation_job_id_fkey"
+           FOREIGN KEY ("automation_job_id") REFERENCES "automation_jobs"("id") ON DELETE SET NULL;
+       END IF;
+     END $$`,
+    `CREATE TABLE IF NOT EXISTS "ai_call_settings" (
+       "id" boolean PRIMARY KEY DEFAULT true CHECK ("id" = true),
+       "auto_call_new_leads" boolean NOT NULL DEFAULT false,
+       "auto_whatsapp_new_missed_leads" boolean NOT NULL DEFAULT false,
+       "working_start" text NOT NULL DEFAULT '09:30',
+       "working_end" text NOT NULL DEFAULT '19:30',
+       "timezone" text NOT NULL DEFAULT 'Asia/Kolkata',
+       "updated_by_id" uuid REFERENCES "users"("id") ON DELETE SET NULL,
+       "updated_at" timestamptz NOT NULL DEFAULT now()
+     )`,
+    `INSERT INTO "ai_call_settings" ("id") VALUES (true) ON CONFLICT ("id") DO NOTHING`,
     `CREATE TABLE IF NOT EXISTS "meta_ad_form_mappings" (
        "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
        "form_id" text NOT NULL,

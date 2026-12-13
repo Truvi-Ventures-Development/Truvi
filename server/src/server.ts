@@ -12,6 +12,7 @@ import { processMarketingOsEmailOutbox, queueMarketingOsDeadlineReminders } from
 import { startPropertyRequirementBackgroundWorkers } from "./services/propertyRequirementMatching";
 import { isAiSensyEnabled, isWhatsAppEnabled } from "./services/whatsappService";
 import { startHabitatPayoutScheduler } from "./routes/habitatFinance";
+import { startCallAutomationScheduler } from "./services/callAutomation";
 
 // An uncaught exception or unhandled rejection leaves process state unknown.
 // Stop accepting traffic, close active connections, flush monitoring, release
@@ -152,6 +153,7 @@ async function main() {
   setInterval(runMarketingOsReminders, 15 * 60_000).unref();
   startPropertyRequirementBackgroundWorkers();
   startHabitatPayoutScheduler();
+  startCallAutomationScheduler();
 }
 main().catch((err) => {
   Sentry.captureException(err, { tags: { process_failure: "startup" } });

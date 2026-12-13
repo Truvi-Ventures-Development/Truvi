@@ -912,8 +912,15 @@ export const buyerCrmLeads = pgTable(
     requirement: text("requirement"),
     contactConsent: boolean("contact_consent").notNull().default(false),
     consentBasis: text("consent_basis"),
+    contactConsentAt: timestamp("contact_consent_at", { withTimezone: true, mode: "date" }),
     formAnswers: jsonb("form_answers").$type<Record<string, string>>(),
     nextFollowUpAt: timestamp("next_follow_up_at", { withTimezone: true, mode: "date" }),
+    interestLevel: text("interest_level").$type<InterestLevel>().notNull().default("UNKNOWN"),
+    followUpRequired: boolean("follow_up_required").notNull().default(false),
+    followUpReason: text("follow_up_reason"),
+    lastAiCallSummary: text("last_ai_call_summary"),
+    lastCallOutcome: text("last_call_outcome"),
+    aiAttemptCount: integer("ai_attempt_count").notNull().default(0),
     assignedToId: uuid("assigned_to_id").references(() => users._id, { onDelete: "set null" }),
     providerLeadId: text("provider_lead_id").unique(),
     providerPageId: text("provider_page_id"),
@@ -960,6 +967,47 @@ export const buyerCrmLeadAssignments = pgTable(
   ],
 );
 export type IBuyerCrmLeadAssignment = typeof buyerCrmLeadAssignments.$inferSelect;
+
+export type InterestLevel = "HOT" | "WARM" | "COLD" | "NOT_INTERESTED" | "UNKNOWN";
+export type AutomationJobType = "AI_CALL" | "WHATSAPP_WELCOME" | "WHATSAPP_MISSED_RETRY" | "FOLLOWUP_REMINDER";
+export type AutomationJobStatus = "PENDING" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELED";
+
+/** Durable, restart-safe work queue for consent-gated buyer lead automation. */
+export const automationJobs = pgTable(
+  "automation_jobs",
+  {
+    _id: uuid("id").defaultRandom().primaryKey(),
+    leadId: uuid("lead_id").notNull().references(() => buyerCrmLeads._id, { onDelete: "cascade" }),
+    jobType: text("job_type").$type<AutomationJobType>().notNull(),
+    status: text("status").$type<AutomationJobStatus>().notNull().default("PENDING"),
+    dedupeKey: text("dedupe_key").notNull(),
+    runAt: timestamp("run_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(2),
+    lastError: text("last_error"),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull().default({}),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("automation_jobs_dedupe_uidx").on(t.dedupeKey),
+    index("automation_jobs_due_idx").on(t.status, t.runAt),
+    index("automation_jobs_lead_idx").on(t.leadId, t.createdAt),
+  ],
+);
+export type IAutomationJob = typeof automationJobs.$inferSelect;
+
+/** Singleton operator controls. Automation is off until an admin enables it. */
+export const aiCallSettings = pgTable("ai_call_settings", {
+  _id: boolean("id").primaryKey().default(true),
+  autoCallNewLeads: boolean("auto_call_new_leads").notNull().default(false),
+  autoWhatsAppNewMissedLeads: boolean("auto_whatsapp_new_missed_leads").notNull().default(false),
+  workingStart: text("working_start").notNull().default("09:30"),
+  workingEnd: text("working_end").notNull().default("19:30"),
+  timezone: text("timezone").notNull().default("Asia/Kolkata"),
+  updatedById: uuid("updated_by_id").references(() => users._id, { onDelete: "set null" }),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
 
 /** Admin-managed mappings linking Meta Lead Gen forms and ads directly to projects/sites. */
 export const metaAdFormMappings = pgTable(
@@ -1452,8 +1500,8 @@ export type IBrochureEvent = typeof brochureEvents.$inferSelect;
  * and the provider's own call id).
  */
 export type CallStatus =
-  | "INITIATED" | "RINGING" | "IN_PROGRESS" | "CONNECTED" | "COMPLETED"
-  | "MISSED" | "NO_ANSWER" | "BUSY" | "FAILED" | "CANCELED";
+  | "QUEUED" | "INITIATED" | "RINGING" | "IN_PROGRESS" | "CONNECTED" | "CALL_DISCONNECTED" | "COMPLETED"
+  | "MISSED" | "NO_ANSWER" | "BUSY" | "FAILED" | "CANCELED" | "STOPPED";
 export const calls = pgTable(
   "calls",
   {
@@ -1463,6 +1511,7 @@ export const calls = pgTable(
     developerId: uuid("developer_id").references(() => users._id),
     buyerCrmLeadId: uuid("buyer_crm_lead_id").references(() => buyerCrmLeads._id, { onDelete: "set null" }),
     employeeId: uuid("employee_id").references(() => users._id, { onDelete: "set null" }),
+    automationJobId: uuid("automation_job_id").references(() => automationJobs._id, { onDelete: "set null" }),
     provider: text("provider").notNull().default("exotel"),
     providerCallId: text("provider_call_id"),
     virtualNumber: text("virtual_number"),
@@ -1472,6 +1521,10 @@ export const calls = pgTable(
     durationSec: integer("duration_sec"),
     recordingUrl: text("recording_url"),
     recordingId: text("recording_id"),
+    recordingStoragePath: text("recording_storage_path"),
+    transcript: text("transcript"),
+    aiSummary: text("ai_summary"),
+    extractedData: jsonb("extracted_data").$type<Record<string, unknown>>(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
   },

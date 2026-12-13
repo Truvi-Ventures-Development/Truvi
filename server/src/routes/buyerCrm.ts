@@ -25,6 +25,7 @@ import { isValidId } from "../lib/ids";
 import { logAudit } from "../services/audit";
 import { createNotifications } from "../services/notificationService";
 import { getTelephonyProvider } from "../services/telephony";
+import { cancelPendingLeadCalls, enqueueAutonomousLeadCall } from "../services/callAutomation";
 import { emitBuyerCrmProjectLeadCountUpdate } from "../sockets";
 
 const router = Router();
@@ -436,6 +437,7 @@ router.get("/admin/leads", requireRole("ADMIN", "EMPLOYEE"), async (req: AuthedR
     purchaseTimeline: buyerCrmLeads.purchaseTimeline,
     requirement: buyerCrmLeads.requirement,
     contactConsent: buyerCrmLeads.contactConsent,
+    contactConsentAt: buyerCrmLeads.contactConsentAt,
     consentBasis: buyerCrmLeads.consentBasis,
     formAnswers: buyerCrmLeads.formAnswers,
     nextFollowUpAt: buyerCrmLeads.nextFollowUpAt,
@@ -642,6 +644,7 @@ router.post("/admin/leads", requireRole("ADMIN", "EMPLOYEE"), async (req: Authed
     purchaseTimeline: d.purchaseTimeline || null,
     requirement: d.requirement || null,
     contactConsent: true,
+    contactConsentAt: new Date(),
     consentBasis: d.consentBasis,
     formAnswers: Object.fromEntries(
       Object.entries({
@@ -662,6 +665,9 @@ router.post("/admin/leads", requireRole("ADMIN", "EMPLOYEE"), async (req: Authed
     assignedToId,
     createdById: req.user!.userId,
   }).returning();
+  await enqueueAutonomousLeadCall(lead._id, true).catch((error) => {
+    console.warn("Could not enqueue the consented buyer lead for AI calling.", error instanceof Error ? error.message : "");
+  });
   if (resolvedAssigneeIds.length) {
     await syncBuyerCrmLeadAssignments(db, lead._id, resolvedAssigneeIds, req.user!.userId);
     const notifyTargets = resolvedAssigneeIds.filter((id) => id !== req.user!.userId);
@@ -888,8 +894,11 @@ router.patch("/admin/leads/:id", requireRole("ADMIN", "EMPLOYEE"), async (req: A
   if (d.requirement !== undefined) update.requirement = d.requirement;
   if (d.contactConsent !== undefined) update.contactConsent = d.contactConsent;
   if (d.consentBasis !== undefined) update.consentBasis = d.consentBasis;
+  if (d.contactConsent === true) update.contactConsentAt = current.contactConsentAt ?? new Date();
+  if (d.contactConsent === false) update.contactConsentAt = null;
 
   const [lead] = await db.update(buyerCrmLeads).set(update).where(eq(buyerCrmLeads._id, current._id)).returning();
+  if (d.contactConsent === false && current.contactConsent) await cancelPendingLeadCalls(current._id);
 
   const activities: Array<{ type: string; content: string }> = [];
   if (d.status && d.status !== current.status) activities.push({ type: "STATUS", content: `Status changed from ${current.status} to ${d.status}.` });
@@ -935,6 +944,24 @@ router.patch("/admin/leads/:id", requireRole("ADMIN", "EMPLOYEE"), async (req: A
       ...(nextAssigneeIds !== null ? { assignedUsers: nextStaffList } : {}),
     },
   });
+});
+
+router.post("/admin/leads/:id/follow-up/complete", requireRole("ADMIN"), async (req: AuthedRequest, res: Response) => {
+  if (!isValidId(req.params.id)) return res.status(404).json({ error: "Buyer lead not found." });
+  const db = getDb();
+  const [lead] = await db.update(buyerCrmLeads).set({
+    followUpRequired: false,
+    nextFollowUpAt: null,
+    updatedAt: new Date(),
+  }).where(eq(buyerCrmLeads._id, req.params.id)).returning({ _id: buyerCrmLeads._id, fullName: buyerCrmLeads.fullName });
+  if (!lead) return res.status(404).json({ error: "Buyer lead not found." });
+  await db.insert(buyerCrmActivities).values({
+    leadId: lead._id,
+    actorUserId: req.user!.userId,
+    type: "FOLLOW_UP",
+    content: "AI call follow-up marked complete by an administrator.",
+  });
+  return res.json({ ok: true });
 });
 
 router.post("/admin/leads/:id/call", requireRole("ADMIN", "EMPLOYEE"), async (req: AuthedRequest, res: Response) => {
@@ -1631,7 +1658,7 @@ router.post("/admin/meta-mappings/:id/sync", requireRole("ADMIN"), async (req: A
         const rawCreatedAt = item.created_time ? new Date(String(item.created_time)) : new Date();
         const leadCreatedAt = isNaN(rawCreatedAt.getTime()) ? new Date() : rawCreatedAt;
 
-        await db.insert(buyerCrmLeads).values({
+        const [insertedLead] = await db.insert(buyerCrmLeads).values({
           fullName: extracted.fullName,
           phone: extracted.phone,
           email: extracted.email,
@@ -1645,6 +1672,7 @@ router.post("/admin/meta-mappings/:id/sync", requireRole("ADMIN"), async (req: A
           purchaseTimeline: extracted.siteVisitPreference,
           requirement: extracted.requirement,
           contactConsent: consentGranted,
+          contactConsentAt: consentGranted ? leadCreatedAt : null,
           consentBasis: consentGranted ? `Meta form consent: ${consentField}` : "Synced from Meta Lead Form history",
           formAnswers: rawAnswers,
           providerLeadId: providerLeadId || null,
@@ -1659,9 +1687,15 @@ router.post("/admin/meta-mappings/:id/sync", requireRole("ADMIN"), async (req: A
           duplicateCount: 1,
           createdAt: leadCreatedAt,
           createdById: req.user!.userId,
-        }).onConflictDoNothing();
+        }).onConflictDoNothing().returning({ id: buyerCrmLeads._id });
 
-        inserted += 1;
+        if (insertedLead && consentGranted) {
+          await enqueueAutonomousLeadCall(insertedLead.id, true).catch((error) => {
+            console.warn("Could not enqueue the consented Meta lead for AI calling.", error instanceof Error ? error.message : "");
+          });
+        }
+
+        if (insertedLead) inserted += 1;
       }
 
       nextUrl = pageData.paging?.next || null;
@@ -1762,6 +1796,9 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
     const rawTime = createdTimeKey ? row[createdTimeKey] : null;
     const rawCreatedAt = rawTime ? new Date(String(rawTime)) : new Date();
     const createdAt = isNaN(rawCreatedAt.getTime()) ? new Date() : rawCreatedAt;
+    const consentField = ["contact_consent", "consent_to_contact", "marketing_consent", "agree_to_contact", "consent"]
+      .map((field) => fields.get(field)).find(Boolean);
+    const consentGranted = Boolean(consentField && /^(?:yes\b|true\b|1$|i\s+agree\b|agree(?:d)?\b|opt[\s-]?in\b)/i.test(consentField.trim()));
 
     const [existing] = await db.select({
       _id: buyerCrmLeads._id,
@@ -1811,7 +1848,7 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       continue;
     }
 
-    await db.insert(buyerCrmLeads).values({
+    const [importedLead] = await db.insert(buyerCrmLeads).values({
       fullName: extracted.fullName,
       phone: extracted.phone,
       email: extracted.email,
@@ -1823,8 +1860,9 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       budgetRange: extracted.budget,
       purchaseTimeline: extracted.siteVisitPreference,
       requirement: extracted.requirement,
-      contactConsent: true,
-      consentBasis: "Imported from Meta Lead Ads CSV export",
+      contactConsent: consentGranted,
+      contactConsentAt: consentGranted ? createdAt : null,
+      consentBasis: consentGranted ? `Meta CSV consent field: ${consentField}` : null,
       formAnswers: rawAnswers,
       providerLeadId: providerLeadId || null,
       providerFormId: formId || null,
@@ -1836,7 +1874,13 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       duplicateCount: 1,
       createdAt,
       createdById: req.user!.userId,
-    }).onConflictDoNothing();
+    }).onConflictDoNothing().returning({ id: buyerCrmLeads._id });
+
+    if (importedLead && consentGranted) {
+      await enqueueAutonomousLeadCall(importedLead.id, true).catch((error) => {
+        console.warn("Could not enqueue the consented CSV lead for AI calling.", error instanceof Error ? error.message : "");
+      });
+    }
 
     inserted += 1;
     if (resolvedProjectId) attributed += 1;
@@ -2043,6 +2087,7 @@ export async function metaLeadWebhookHandler(req: Request, res: Response) {
           purchaseTimeline: extracted.siteVisitPreference,
           requirement: extracted.requirement,
           contactConsent: consentGranted,
+          contactConsentAt: consentGranted ? new Date() : null,
           consentBasis: consentGranted ? `Meta form consent field: ${consentField}` : null,
           formAnswers: rawAnswers,
           providerLeadId,
@@ -2060,6 +2105,12 @@ export async function metaLeadWebhookHandler(req: Request, res: Response) {
         }).onConflictDoNothing().returning();
 
         if (!lead) continue;
+
+        if (consentGranted) {
+          await enqueueAutonomousLeadCall(lead._id, true).catch((error) => {
+            console.warn("Could not enqueue the consented Meta webhook lead for AI calling.", error instanceof Error ? error.message : "");
+          });
+        }
 
         const adDetail = [
           providerCampaignName ? `Campaign: ${providerCampaignName}` : null,
