@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Toaster } from "sonner";
 import ChunkLoadBoundary from "@/components/ChunkLoadBoundary";
@@ -12,6 +12,10 @@ import AskTruvi from "@/components/AskTruvi";
 import { CursorGlow } from "@/components/landing/CursorGlow";
 import { useTheme, ThemeToggle } from "@/components/theme/ThemeProvider";
 import { DashboardSkeleton, RouteSkeleton } from "@/components/ui/PageSkeleton";
+// Keep auth screens eager so switching between them never triggers a route
+// chunk download or the global Suspense loading screen.
+import LoginPage from "@/pages/LoginPage";
+import SignupPage from "@/pages/SignupPage";
 
 const AmbientBackground = lazy(() =>
   import("@/components/landing/AmbientBackground").then((m) => ({ default: m.AmbientBackground })),
@@ -38,8 +42,6 @@ const AskTruviPage = lazy(() => import("@/pages/AskTruviPage"));
 const HomePage = lazy(() => import("@/pages/HomePage"));
 const JoinPage = lazy(() => import("@/pages/JoinPage"));
 const AboutPage = lazy(() => import("@/pages/AboutPage"));
-const LoginPage = lazy(() => import("@/pages/LoginPage"));
-const SignupPage = lazy(() => import("@/pages/SignupPage"));
 const ForgotPasswordPage = lazy(() => import("@/pages/ForgotPasswordPage"));
 const VerifyEmailPage = lazy(() => import("@/pages/VerifyEmailPage"));
 const UnauthorizedPage = lazy(() => import("@/pages/UnauthorizedPage"));
@@ -228,7 +230,9 @@ function PageTransition({ children }: { children: ReactNode }) {
   // use a quick opacity-only fade. Desktop keeps the richer motion.
   // The admin OS is one persistent shell: keep it mounted while moving between
   // its modules (only its content area changes), instead of re-animating.
-  const transitionKey = pathname.startsWith("/admin/") ? "/admin" : pathname;
+  const normalizedPath = pathname.replace(/\/+$/, "") || "/";
+  const authSwitchRoute = normalizedPath === "/login" || normalizedPath === "/signup";
+  const transitionKey = authSwitchRoute ? "/auth-switch" : pathname.startsWith("/admin/") ? "/admin" : pathname;
   const employeeShell = pathname.replace(/\/+$/, "") === "/employee/dashboard";
   const ownShell = hasOwnShell(pathname) || employeeShell;
   const globalNavVisible = useGlobalNavVisible();
@@ -238,7 +242,7 @@ function PageTransition({ children }: { children: ReactNode }) {
   const user = useAuthStore((s) => s.user);
   // Keep auth screens focused; the global navbar already provides navigation.
   // Other secondary pages retain their contextual back link.
-  const authRoute = ["/login", "/signup", "/forgot-password", "/verify-email"].includes(pathname.replace(/\/+$/, ""));
+  const authRoute = authSwitchRoute || ["/forgot-password", "/verify-email"].includes(normalizedPath);
   const pageBack = navOffset && !authRoute && pathname !== "/investor-club" && showsNavBack(pathname, user ? dashboardPath(user) : null);
   return (
     <AnimatePresence mode="wait" initial={false}>
@@ -259,6 +263,29 @@ function PageTransition({ children }: { children: ReactNode }) {
         {children}
       </motion.div>
     </AnimatePresence>
+  );
+}
+
+/** Crossfade only the auth form while keeping its shared photo shell mounted. */
+function AuthRouteTransition() {
+  const { pathname } = useLocation();
+  const normalizedPath = pathname.replace(/\/+$/, "") || "/";
+
+  return (
+    <div className="grid min-w-0">
+      <AnimatePresence initial={false} mode="sync">
+        <motion.div
+          key={normalizedPath}
+          initial={{ opacity: 0, x: 10 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -10 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          className="[grid-area:1/1] min-w-0"
+        >
+          <Outlet />
+        </motion.div>
+      </AnimatePresence>
+    </div>
   );
 }
 
@@ -407,8 +434,10 @@ export default function App() {
         <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
         <Route path="/grievance" element={<GrievancePage />} />
         <Route path="/restore-account" element={<RestoreAccountPage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignupPage />} />
+        <Route element={<AuthRouteTransition />}>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignupPage />} />
+        </Route>
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/employee/activate" element={<EmployeeActivatePage />} />
         <Route path="/marketing/activate" element={<MarketingPartnerActivatePage />} />

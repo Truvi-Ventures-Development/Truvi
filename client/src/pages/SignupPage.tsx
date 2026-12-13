@@ -332,12 +332,7 @@ export default function SignupPage() {
   return (
     <main className="relative min-h-[calc(100dvh-5rem)] px-4 pb-[calc(3rem+env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-4 lg:flex lg:items-center lg:px-8 lg:py-2">
       <AuthShowcaseLayout>
-        <motion.div
-          initial={{ opacity: 0, x: 20, scale: 0.985 }}
-          animate={{ opacity: 1, x: 0, scale: 1 }}
-          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-          className={`relative w-full ${step === "otp" && pending ? "max-w-sm" : "max-w-[27rem]"}`}
-        >
+        <div className={`relative w-full ${step === "otp" && pending ? "max-w-[36rem]" : "max-w-[33rem]"}`}>
         {/* Compact card: two fields per row on larger screens so the whole
             form fits on one screen without scrolling. */}
         <AuthCard frame={false} topLeft={<VoiceGuideButton key={guideAudio} audioSrc={guideAudio} />} className="!px-0 !py-0">
@@ -493,7 +488,7 @@ export default function SignupPage() {
             </>
             )}
         </AuthCard>
-        </motion.div>
+        </div>
       </AuthShowcaseLayout>
     </main>
   );

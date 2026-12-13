@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams, useLocation, Link } from "react-router-dom";
-import { motion } from "framer-motion";
 import { useAuth } from "@/hooks/useAuth";
 import { dashboardPath } from "@/lib/rolePaths";
 import { Input, Label, PasswordInput } from "@/components/ui/primitives";
@@ -145,12 +144,7 @@ export default function LoginPage() {
   return (
     <main className="relative min-h-[calc(100dvh-5rem)] px-4 pb-[calc(3rem+env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-4 lg:flex lg:items-center lg:px-8 lg:py-2">
       <AuthShowcaseLayout>
-        <motion.div
-          initial={{ opacity: 0, x: 20, scale: 0.985 }}
-          animate={{ opacity: 1, x: 0, scale: 1 }}
-          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-          className="relative w-full max-w-xs"
-        >
+        <div className="relative w-full max-w-sm">
         <AuthCard frame={false} className="px-1 py-1 sm:px-2">
             {otpPhase ? (
               <OtpStep
@@ -235,7 +229,7 @@ export default function LoginPage() {
             </>
             )}
         </AuthCard>
-        </motion.div>
+        </div>
       </AuthShowcaseLayout>
     </main>
   );
