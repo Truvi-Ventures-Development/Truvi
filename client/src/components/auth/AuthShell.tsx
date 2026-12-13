@@ -45,7 +45,7 @@ export function AuthAurora() {
 /** Shared real-estate photo split layout for login and account creation. */
 export function AuthShowcaseLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="relative isolate mx-auto grid w-full max-w-[1200px] overflow-hidden rounded-[24px] border border-white/10 bg-[#080b12] shadow-2xl shadow-black/30 lg:grid-cols-[minmax(0,0.72fr)_minmax(0,1.28fr)]">
+    <div className="relative isolate mx-auto grid w-full max-w-[980px] overflow-hidden rounded-[24px] border border-white/10 bg-[#080b12] shadow-2xl shadow-black/30 lg:grid-cols-[minmax(0,0.78fr)_minmax(0,1.22fr)]">
       <img
         src="/images/truvi-luxury-dark-bg.jpg"
         alt=""
@@ -56,12 +56,11 @@ export function AuthShowcaseLayout({ children }: { children: React.ReactNode }) 
       <aside className="relative z-10 isolate flex min-h-[150px] overflow-hidden bg-transparent sm:min-h-[180px] lg:min-h-[min(560px,calc(100dvh-8rem))]">
         <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-br from-[#07101f]/35 via-[#07101f]/30 to-[#05070c]/75" />
         <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-[#05070c]/75 via-[#05070c]/25 to-transparent" />
-        <div className="relative z-10 flex w-full flex-col justify-between gap-6 p-4 sm:p-5 lg:p-6">
+        <div className="relative z-10 flex w-full flex-col justify-start p-4 sm:p-5 lg:p-6">
           <div className="flex items-center gap-2.5">
             <img src="/brand/icon-white.png" alt="" aria-hidden="true" className="size-9 object-contain" />
             <span className="text-xs font-bold tracking-[0.14em] text-white">TRUVI VENTURES</span>
           </div>
-          <p className="max-w-[17rem] font-display text-sm font-medium leading-snug text-white/90 sm:text-base">Property decisions, with clarity.</p>
         </div>
       </aside>
       <div className="relative z-10 isolate flex min-w-0 items-center justify-center overflow-hidden border-t border-white/10 bg-transparent lg:border-l lg:border-t-0">

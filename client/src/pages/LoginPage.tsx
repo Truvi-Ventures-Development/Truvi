@@ -144,7 +144,7 @@ export default function LoginPage() {
   return (
     <main className="relative min-h-[calc(100dvh-5rem)] px-4 pb-[calc(3rem+env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-4 lg:flex lg:items-center lg:px-8 lg:py-2">
       <AuthShowcaseLayout>
-        <div className="relative w-full max-w-sm">
+        <div className="relative w-full max-w-xs">
         <AuthCard frame={false} className="px-1 py-1 sm:px-2">
             {otpPhase ? (
               <OtpStep
