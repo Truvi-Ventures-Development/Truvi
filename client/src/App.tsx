@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { Toaster } from "sonner";
 import ChunkLoadBoundary from "@/components/ChunkLoadBoundary";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
@@ -241,21 +241,24 @@ function PageTransition({ children }: { children: ReactNode }) {
   const authRoute = ["/login", "/signup", "/forgot-password", "/verify-email"].includes(pathname.replace(/\/+$/, ""));
   const pageBack = navOffset && !authRoute && pathname !== "/investor-club" && showsNavBack(pathname, user ? dashboardPath(user) : null);
   return (
-    <motion.div
-      key={transitionKey}
-      initial={{ opacity: 0, y: IS_TOUCH ? 0 : 24 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: IS_TOUCH ? 0.18 : 0.5, ease: [0.22, 1, 0.36, 1] }}
-      className={`relative z-10 min-h-full ${ownShell ? "has-own-shell" : ""} ${employeeShell ? "has-employee-shell" : ""} ${navOffset ? "has-global-nav" : ""} ${pageBack ? "has-page-back" : ""}`}
-      // Leave room for the app-level navbar at the top (inside the page's
-      // height, so short pages don't scroll) and for the app's bottom tab bar.
-      style={{
-        ...(navOffset ? { paddingTop: GLOBAL_NAV_OFFSET } : {}),
-      }}
-    >
-      {pageBack && <PageBackLink />}
-      {children}
-    </motion.div>
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={transitionKey}
+        initial={{ opacity: 0, x: authRoute && !IS_TOUCH ? 14 : 0, y: !authRoute && !IS_TOUCH ? 24 : 0 }}
+        animate={{ opacity: 1, x: 0, y: 0 }}
+        exit={{ opacity: 0, x: authRoute && !IS_TOUCH ? -14 : 0, y: !authRoute && !IS_TOUCH ? -8 : 0 }}
+        transition={{ duration: authRoute ? 0.24 : IS_TOUCH ? 0.18 : 0.5, ease: [0.22, 1, 0.36, 1] }}
+        className={`relative z-10 min-h-full ${ownShell ? "has-own-shell" : ""} ${employeeShell ? "has-employee-shell" : ""} ${navOffset ? "has-global-nav" : ""} ${pageBack ? "has-page-back" : ""}`}
+        // Leave room for the app-level navbar at the top (inside the page's
+        // height, so short pages don't scroll) and for the app's bottom tab bar.
+        style={{
+          ...(navOffset ? { paddingTop: GLOBAL_NAV_OFFSET } : {}),
+        }}
+      >
+        {pageBack && <PageBackLink />}
+        {children}
+      </motion.div>
+    </AnimatePresence>
   );
 }
 

@@ -149,7 +149,7 @@ export default function LoginPage() {
           initial={{ opacity: 0, y: 24, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-          className="relative w-full max-w-md"
+          className="relative w-full max-w-sm"
         >
         <AuthCard frame={false} className="px-1 py-1 sm:px-2">
             {otpPhase ? (

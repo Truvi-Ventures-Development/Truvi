@@ -46,8 +46,8 @@ export function AuthAurora() {
 /** Shared real-estate photo split layout for login and account creation. */
 export function AuthShowcaseLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="mx-auto grid w-full max-w-[1240px] overflow-hidden rounded-[28px] border border-white/10 bg-[#0a0d14]/85 shadow-2xl shadow-black/30 backdrop-blur-2xl lg:grid-cols-[minmax(0,0.78fr)_minmax(0,1.22fr)]">
-      <aside className="relative isolate flex min-h-[190px] overflow-hidden bg-[#080b12] sm:min-h-[220px] lg:min-h-[min(700px,calc(100dvh-7rem))]">
+    <div className="mx-auto grid w-full max-w-[1120px] overflow-hidden rounded-[28px] border border-white/10 bg-[#0a0d14]/85 shadow-2xl shadow-black/30 backdrop-blur-2xl lg:grid-cols-[minmax(0,0.78fr)_minmax(0,1.22fr)]">
+      <aside className="relative isolate flex min-h-[170px] overflow-hidden bg-[#080b12] sm:min-h-[200px] lg:min-h-[min(610px,calc(100dvh-7rem))]">
         <img
           src="/images/truvi-luxury-dark-bg.jpg"
           alt=""
@@ -56,14 +56,14 @@ export function AuthShowcaseLayout({ children }: { children: React.ReactNode }) 
         />
         <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-br from-[#07101f]/45 via-[#07101f]/25 to-[#05070c]/90" />
         <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-[#05070c]/95 via-[#05070c]/45 to-transparent" />
-        <div className="relative z-10 flex w-full flex-col justify-between gap-5 p-5 sm:p-7 lg:p-8">
+        <div className="relative z-10 flex w-full flex-col justify-between gap-4 p-4 sm:p-6 lg:p-7">
           <div className="flex items-center gap-2.5">
             <img src="/brand/icon-white.png" alt="" aria-hidden="true" className="size-9 object-contain" />
             <span className="text-xs font-bold tracking-[0.14em] text-white">TRUVI VENTURES</span>
           </div>
           <div className="max-w-lg">
             <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-sky-300">Property intelligence, made clear</p>
-            <h2 className="mt-2 font-display text-2xl font-semibold leading-tight tracking-tight text-white sm:text-3xl lg:text-[2.35rem]">
+            <h2 className="mt-2 font-display text-2xl font-semibold leading-tight tracking-tight text-white sm:text-3xl lg:text-[2.1rem]">
               Make your next property move with confidence.
             </h2>
             <p className="mt-2 max-w-md text-xs leading-relaxed text-white/70 sm:text-sm">
@@ -76,7 +76,7 @@ export function AuthShowcaseLayout({ children }: { children: React.ReactNode }) 
           </div>
         </div>
       </aside>
-      <div className="auth-card-surface flex min-w-0 items-center justify-center border-t border-white/10 p-4 sm:p-6 lg:border-l lg:border-t-0 lg:p-7">
+      <div className="auth-card-surface flex min-w-0 items-center justify-center border-t border-white/10 p-3 sm:p-4 lg:border-l lg:border-t-0 lg:p-5">
         {children}
       </div>
     </div>

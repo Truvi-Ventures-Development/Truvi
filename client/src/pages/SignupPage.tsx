@@ -336,7 +336,7 @@ export default function SignupPage() {
           initial={{ opacity: 0, y: 24, scale: 0.98 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-          className={`relative w-full ${step === "otp" && pending ? "max-w-md" : "max-w-xl"}`}
+          className={`relative w-full ${step === "otp" && pending ? "max-w-md" : "max-w-lg"}`}
         >
         {/* Compact card: two fields per row on larger screens so the whole
             form fits on one screen without scrolling. */}
