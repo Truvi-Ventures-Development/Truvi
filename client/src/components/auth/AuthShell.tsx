@@ -56,10 +56,14 @@ export function AuthShowcaseLayout({ children }: { children: React.ReactNode }) 
       <aside className="relative z-10 isolate flex min-h-[150px] overflow-hidden bg-transparent sm:min-h-[180px] lg:min-h-[min(560px,calc(100dvh-8rem))]">
         <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-br from-[#07101f]/35 via-[#07101f]/30 to-[#05070c]/75" />
         <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-[#05070c]/75 via-[#05070c]/25 to-transparent" />
-        <div className="relative z-10 flex w-full flex-col justify-start p-4 sm:p-5 lg:p-6">
+        <div className="relative z-10 flex w-full flex-col justify-between gap-8 p-4 sm:p-5 lg:p-6">
           <div className="flex items-center gap-2.5">
             <img src="/brand/icon-white.png" alt="" aria-hidden="true" className="size-9 object-contain" />
             <span className="text-xs font-bold tracking-[0.14em] text-white">TRUVI VENTURES</span>
+          </div>
+          <div className="max-w-[17rem] pb-2 sm:pb-3">
+            <p className="text-[10px] font-semibold tracking-[0.18em] text-sky-300">PROPERTY INTELLIGENCE</p>
+            <p className="mt-2 font-display text-xl font-semibold leading-tight text-white sm:text-2xl">Move with confidence.</p>
           </div>
         </div>
       </aside>
