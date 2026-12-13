@@ -41,13 +41,13 @@ export function hasOwnShell(pathname: string): boolean {
     pathname.startsWith("/employee/dashboard/") ||
     pathname.startsWith("/admin/") ||
     pathname === "/founder/dashboard" ||
-    /^\/inventory\/[^/]+\/3d$/.test(pathname)
+    /^\/(?:inventory|projects)\/[^/]+\/3d$/.test(pathname)
   );
 }
 
 /**
  * Pages that already show their own back link at the top ("Back to
- * dashboard", "Back to sign in", "Back to Inventory", …). The navbar's back
+ * dashboard", "Back to sign in", "Back to Projects", …). The navbar's back
  * button is left off these so there are never two.
  */
 const OWN_BACK_LINK: RegExp[] = [
@@ -60,6 +60,7 @@ const OWN_BACK_LINK: RegExp[] = [
   /^\/buyer\/compare$/,
   /^\/cp\/(guide|academy|connect)$/,
   /^\/developer\/guide$/,
+  /^\/projects\/[^/]+\/presentation$/,
   /^\/inventory\/[^/]+\/presentation$/,
 ];
 

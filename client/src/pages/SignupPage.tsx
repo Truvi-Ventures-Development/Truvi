@@ -8,7 +8,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { dashboardPath } from "@/lib/rolePaths";
 import { Input, PasswordInput } from "@/components/ui/primitives";
 import { OtpStep } from "@/components/auth/OtpStep";
-import { AuthCard } from "@/components/auth/AuthShell";
+import { AuthCard, AuthShowcaseLayout } from "@/components/auth/AuthShell";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { VoiceGuideButton } from "@/components/VoiceGuideButton";
 import { User, Handshake, Building2, Loader2, ArrowRight, ChevronDown, Search, Mail, Phone, Lock, Gift } from "lucide-react";
@@ -330,17 +330,12 @@ export default function SignupPage() {
 
 
   return (
-    <main className="relative flex min-h-[calc(100dvh-5rem)] items-center justify-center px-4 pt-2 [padding-bottom:calc(5rem+env(safe-area-inset-bottom))] sm:pb-4">
-
-      <motion.div
-        initial={{ opacity: 0, y: 24, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-        className={`relative w-full ${step === "otp" && pending ? "max-w-md" : "max-w-xl"}`}
-      >
+    <main className="relative min-h-[calc(100dvh-5rem)] px-4 pb-[calc(3rem+env(safe-area-inset-bottom))] pt-2 sm:px-6 sm:pb-4 lg:flex lg:items-center lg:px-8 lg:py-2">
+      <AuthShowcaseLayout showMessage>
+        <div className={`relative w-full ${step === "otp" && pending ? "max-w-sm" : "max-w-[27rem]"}`}>
         {/* Compact card: two fields per row on larger screens so the whole
             form fits on one screen without scrolling. */}
-        <AuthCard topLeft={<VoiceGuideButton key={guideAudio} audioSrc={guideAudio} />} className="!px-5 !pt-5 !pb-5 sm:!px-7">
+        <AuthCard frame={false} topLeft={<VoiceGuideButton key={guideAudio} audioSrc={guideAudio} />} className="!px-0 !py-0">
             {step === "otp" && pending ? (
               <OtpStep
                 email={pending.email}
@@ -353,8 +348,8 @@ export default function SignupPage() {
             <>
             {/* Side padding keeps the title and subtitle clear of the voice-guide
                 button pinned in the card's top-left corner (it overlapped on phones). */}
-            <div className="px-11 sm:px-12">
-            <h1 className="text-center font-display text-xl font-semibold leading-tight tracking-tight">
+            <div className="px-10 sm:px-11">
+            <h1 className="text-center font-display text-lg font-semibold leading-tight tracking-tight">
               <span className="auth-title-text bg-gradient-to-b from-white to-white/60 bg-clip-text text-transparent">Create your account</span>
             </h1>
             <p className="mx-auto mt-0.5 max-w-[22rem] text-center text-[11px] text-muted-foreground">
@@ -362,8 +357,8 @@ export default function SignupPage() {
             </p>
             </div>
 
-            <div className="auth-google-section mt-3 space-y-2 sm:col-span-2">
-              <p className="text-center text-xs text-muted-foreground">New to Truvi? Choose Google or complete the form below.</p>
+            <div className="auth-google-section mt-2 space-y-1.5 sm:col-span-2">
+              <p className="text-center text-[11px] text-muted-foreground">Continue with Google or email.</p>
               <GoogleSignInButton text="signup_with" disabled={isSubmitting || googleLoading} onCredential={onGoogleCredential} />
               {googleError && <p role="status" className="text-center text-xs leading-relaxed text-red-300">{googleError}</p>}
               {googleSignupIdentity && (
@@ -379,7 +374,7 @@ export default function SignupPage() {
             </div>
 
             {/* Premium role selector — sliding highlight, icon over label */}
-            <div className="mt-3 grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1">
+            <div className="mt-2 grid grid-cols-3 gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-0.5">
               {ROLE_OPTIONS.map((opt) => {
                 const active = role === opt.id;
                 return (
@@ -387,7 +382,7 @@ export default function SignupPage() {
                     key={opt.id}
                     type="button"
                     onClick={() => setValue("role", opt.id)}
-                    className="relative flex flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-center text-[11px] font-medium leading-tight"
+                    className="relative flex flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1 text-center text-[10px] font-medium leading-tight"
                   >
                     {active && (
                       <motion.span
@@ -403,7 +398,7 @@ export default function SignupPage() {
               })}
             </div>
 
-            <form noValidate onSubmit={handleSubmit(onSubmit)} className="mt-3 grid gap-2 sm:grid-cols-2">
+            <form noValidate onSubmit={handleSubmit(onSubmit)} className="mt-2 grid gap-1.5 sm:grid-cols-2">
                 <Field icon={<User size={16} />} label="Full name" error={errors.name?.message}>
                   <Input {...register("name")} required aria-invalid={Boolean(errors.name)} placeholder="e.g. Priya Sharma" className={FIELD_INPUT} />
                 </Field>
@@ -454,20 +449,20 @@ export default function SignupPage() {
                 >
                   <Input {...register("referralCode")} placeholder="e.g. RAK4X9Q2" className={`${FIELD_INPUT} uppercase placeholder:normal-case`} />
                 </Field>
-                <div className="sm:col-span-2 space-y-2 rounded-xl border border-white/10 bg-white/[0.03] p-3">
-                  <label className="auth-consent-copy flex items-start gap-2.5 text-xs leading-relaxed text-white/80">
+                <div className="sm:col-span-2 grid grid-cols-1 gap-x-3 gap-y-1 rounded-xl border border-white/10 bg-white/[0.03] p-2 sm:grid-cols-2">
+                  <label className="auth-consent-copy flex items-start gap-2 text-[10px] leading-snug text-white/80">
                     <input type="checkbox" {...register("acceptTerms")} className="mt-0.5 size-4 shrink-0 accent-sky-400" />
                     <span>I agree to the <Link to="/terms" target="_blank" className="auth-accent-link text-sky-300 underline underline-offset-2">Terms of Service</Link>. <span className="text-red-300">*</span></span>
                   </label>
                   {errors.acceptTerms && <p className="pl-6 text-[11px] text-red-300">{errors.acceptTerms.message}</p>}
-                  <label className="auth-consent-copy flex items-start gap-2.5 text-xs leading-relaxed text-white/80">
+                  <label className="auth-consent-copy flex items-start gap-2 text-[10px] leading-snug text-white/80">
                     <input type="checkbox" {...register("acknowledgePrivacyNotice")} className="mt-0.5 size-4 shrink-0 accent-sky-400" />
                     <span>I have read the <Link to="/privacy-policy" target="_blank" className="auth-accent-link text-sky-300 underline underline-offset-2">Privacy Policy</Link> and acknowledge how my information is handled. <span className="text-red-300">*</span></span>
                   </label>
                   {errors.acknowledgePrivacyNotice && <p className="pl-6 text-[11px] text-red-300">{errors.acknowledgePrivacyNotice.message}</p>}
-                  <label className="auth-consent-copy flex items-start gap-2.5 text-xs leading-relaxed text-white/60">
+                  <label className="auth-consent-copy flex items-start gap-2 text-[10px] leading-snug text-white/60 sm:col-span-2">
                     <input type="checkbox" {...register("marketingOptIn")} className="mt-0.5 size-4 shrink-0 accent-sky-400" />
-                    <span>I'd like to receive optional promotional updates from Truvi. I can withdraw this permission later in Privacy Centre.</span>
+                    <span>Send me optional Truvi updates (I can opt out later).</span>
                   </label>
                 </div>
                 {serverError && (
@@ -476,14 +471,14 @@ export default function SignupPage() {
                 <button
                   type="submit"
                   disabled={isSubmitting || googleLoading}
-                  className="group relative mt-1 flex w-full items-center justify-center gap-2 overflow-hidden rounded-full bg-gradient-to-r from-[var(--trust)] via-[#3b82f6] to-[#2563eb] py-2.5 text-sm sm:col-span-2 font-semibold text-white shadow-[0_12px_32px_-8px_rgba(59,130,246,0.7)] transition-all hover:shadow-[0_16px_40px_-6px_rgba(59,130,246,0.9)] active:scale-[0.99] disabled:opacity-60"
+                  className="group relative mt-0.5 flex w-full items-center justify-center gap-2 overflow-hidden rounded-full bg-gradient-to-r from-[var(--trust)] via-[#3b82f6] to-[#2563eb] py-2 text-sm sm:col-span-2 font-semibold text-white shadow-[0_12px_32px_-8px_rgba(59,130,246,0.7)] transition-all hover:shadow-[0_16px_40px_-6px_rgba(59,130,246,0.9)] active:scale-[0.99] disabled:opacity-60"
                 >
                   <span aria-hidden className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-white/30 to-transparent transition-transform duration-700 ease-out group-hover:translate-x-full" />
                   {isSubmitting && <Loader2 size={15} className="relative z-10 animate-spin" />}
                   <span className="relative z-10">{isSubmitting ? "Creating account…" : "Create account"}</span>
                   {!isSubmitting && <ArrowRight size={15} className="relative z-10 transition-transform group-hover:translate-x-0.5" />}
                 </button>
-                <p className="text-center text-[13px] text-muted-foreground sm:col-span-2">
+                <p className="text-center text-xs text-muted-foreground sm:col-span-2">
                   Already have an account?{" "}
                   <Link to="/login" state={location.state} className="auth-accent-link font-medium text-sky-300 underline-offset-4 hover:underline">
                     Sign in
@@ -493,7 +488,8 @@ export default function SignupPage() {
             </>
             )}
         </AuthCard>
-      </motion.div>
+        </div>
+      </AuthShowcaseLayout>
     </main>
   );
 }

@@ -7,7 +7,7 @@ export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       className={cn(
-        "rounded-2xl glass p-5 shadow-[var(--shadow-elegant)] transition hover:border-white/15",
+        "rounded-2xl border border-border glass p-5 shadow-[0_18px_60px_-45px_rgba(59,130,246,0.4)] transition-[border-color,box-shadow] duration-300 hover:border-[var(--trust)]/30 hover:shadow-[0_22px_70px_-45px_rgba(59,130,246,0.45)]",
         className
       )}
       {...props}
@@ -53,7 +53,7 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
   return (
     <input
       className={cn(
-        "h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 text-sm text-foreground outline-none backdrop-blur-sm transition placeholder:text-muted-foreground/60 focus:border-[var(--trust)] focus:ring-1 focus:ring-[var(--trust)]",
+        "h-11 w-full rounded-xl border border-border bg-background/75 px-3.5 text-sm text-foreground outline-none backdrop-blur-sm transition placeholder:text-muted-foreground/60 focus:border-[var(--trust)]/60 focus:ring-2 focus:ring-[var(--trust)]/15",
         className
       )}
       {...props}
@@ -74,7 +74,7 @@ export function PasswordInput({ className, ...props }: Omit<InputHTMLAttributes<
         {...props}
         type={show ? "text" : "password"}
         className={cn(
-          "h-10 w-full rounded-lg border border-white/10 bg-white/[0.04] pl-3 pr-11 text-sm text-foreground outline-none backdrop-blur-sm transition placeholder:text-muted-foreground/60 focus:border-[var(--trust)] focus:ring-1 focus:ring-[var(--trust)]",
+          "h-11 w-full rounded-xl border border-border bg-background/75 pl-3.5 pr-11 text-sm text-foreground outline-none backdrop-blur-sm transition placeholder:text-muted-foreground/60 focus:border-[var(--trust)]/60 focus:ring-2 focus:ring-[var(--trust)]/15",
           className
         )}
       />
@@ -96,7 +96,7 @@ export function Textarea({ className, ...props }: TextareaHTMLAttributes<HTMLTex
   return (
     <textarea
       className={cn(
-        "w-full rounded-lg border border-white/10 bg-white/[0.04] p-2 text-sm text-foreground outline-none backdrop-blur-sm transition placeholder:text-muted-foreground/60 focus:border-[var(--trust)] focus:ring-1 focus:ring-[var(--trust)]",
+        "w-full rounded-xl border border-border bg-background/75 p-3.5 text-sm text-foreground outline-none backdrop-blur-sm transition placeholder:text-muted-foreground/60 focus:border-[var(--trust)]/60 focus:ring-2 focus:ring-[var(--trust)]/15",
         className
       )}
       {...props}

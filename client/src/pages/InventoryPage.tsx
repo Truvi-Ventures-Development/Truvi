@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import {
   Search, Star, ShieldCheck, MapPin, ArrowRight, Heart,
   MessageCircle, SlidersHorizontal, X, Eye, Navigation, Plus,
+  Building2, Ruler,
 } from "lucide-react";
 import VisitorGateModal from "@/components/VisitorGateModal";
 import ListingIntelligence from "@/components/ListingIntelligence";
@@ -71,9 +72,18 @@ function loadShortlist(userId?: string | null): Set<string> {
 }
 
 const CATEGORY_KEYS = new Set<CategoryKey>(["ALL", "SAVED", "APARTMENT", "VILLA", "PLOT", "COMMERCIAL", "LAND"]);
+const CATEGORY_FILTERS: { key: CategoryKey; label: string }[] = [
+  { key: "ALL", label: "All properties" },
+  { key: "APARTMENT", label: "Apartments" },
+  { key: "VILLA", label: "Villas" },
+  { key: "PLOT", label: "Plots" },
+  { key: "COMMERCIAL", label: "Commercial" },
+  { key: "LAND", label: "Land" },
+  { key: "SAVED", label: "Saved" },
+];
 
 export default function InventoryPage() {
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   // Derived from the URL so switching the bottom "Saved" tab (?cat=SAVED) takes
   // effect even while this page is already mounted.
   const urlCat = params.get("cat") as CategoryKey | null;
@@ -81,6 +91,14 @@ export default function InventoryPage() {
   const [projects, setProjects] = useState<Project[]>(() => peekInventory() ?? []);
   const [search, setSearch] = useState(() => params.get("q") ?? "");
   const [sort, setSort] = useState<SortKey>("RECOMMENDED");
+  const [cityFilter, setCityFilter] = useState("");
+  const [developerFilter, setDeveloperFilter] = useState("");
+  const [availabilityFilter, setAvailabilityFilter] = useState<"ALL" | "AVAILABLE" | "SOLD_OUT">("ALL");
+  const [minBudget, setMinBudget] = useState("");
+  const [maxBudget, setMaxBudget] = useState("");
+  const [minSize, setMinSize] = useState("");
+  const [maxSize, setMaxSize] = useState("");
+  const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [nearMe, setNearMe] = useState(params.get("near") === "1");
   const [loading, setLoading] = useState(() => peekInventory() === null);
   const [showGate, setShowGate] = useState(false);
@@ -101,6 +119,15 @@ export default function InventoryPage() {
   const locStatus = useLocationStore((s) => s.status);
   const requestLocation = useLocationStore((s) => s.request);
 
+  function selectCategory(next: CategoryKey) {
+    setParams((current) => {
+      const updated = new URLSearchParams(current);
+      if (next === "ALL") updated.delete("cat");
+      else updated.set("cat", next);
+      return updated;
+    }, { replace: true });
+  }
+
   // One-time cleanup: earlier builds stored signed-out saves in a shared
   // "guest" bucket, which is why a saved property could linger after logout on
   // this device. Remove it so those stale saves disappear for good.
@@ -109,7 +136,7 @@ export default function InventoryPage() {
   }, []);
 
   useEffect(() => {
-    document.title = "TRUVI — Inventory";
+    document.title = "TRUVI — Projects";
     getInventory()
       .then((list) => setProjects(list))
       .catch((err: any) => {
@@ -118,7 +145,7 @@ export default function InventoryPage() {
         // failure shouldn't pop a scary "Failed to load" toast over a working
         // page.
         if (peekInventory() === null) {
-          toast.error(err?.response?.data?.error || "Failed to load inventory");
+          toast.error(err?.response?.data?.error || "Failed to load projects");
         }
       })
       .finally(() => setLoading(false));
@@ -194,10 +221,48 @@ export default function InventoryPage() {
   // The Truvi Score shown on each card (falls back to the legacy trust_score).
   const scoreOf = (p: Project) => (p as { truviScore?: number }).truviScore ?? p.trustScore ?? 0;
 
+  const cities = useMemo(
+    () => [...new Set(projects.map((project) => project.city?.trim()).filter((city): city is string => !!city))]
+      .sort((a, b) => a.localeCompare(b)),
+    [projects],
+  );
+  const developers = useMemo(() => {
+    const byId = new Map<string, string>();
+    for (const project of projects) {
+      if (project.developerId && typeof project.developerId === "object" && project.developerId.name) {
+        byId.set(project.developerId._id, project.developerId.name);
+      }
+    }
+    return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  }, [projects]);
+  const activeFilterCount = [cityFilter, developerFilter, availabilityFilter !== "ALL", minBudget, maxBudget, minSize, maxSize]
+    .filter(Boolean).length;
+
   const results = useMemo(() => {
     const q = search.trim().toLowerCase();
     let list = projects.filter((p) => {
       if (q && !(p.name.toLowerCase().includes(q) || p.city.toLowerCase().includes(q) || p.location.toLowerCase().includes(q))) return false;
+      if (cityFilter && p.city.toLowerCase() !== cityFilter.toLowerCase()) return false;
+      if (developerFilter && (typeof p.developerId !== "object" || !p.developerId || p.developerId._id !== developerFilter)) return false;
+      if (availabilityFilter !== "ALL" && p.availabilityStatus !== availabilityFilter) return false;
+      const projectMinPrice = p.minPrice ?? (p.minRate ? p.minRate * 1000 : null);
+      const projectMaxPrice = p.maxPrice ?? projectMinPrice;
+      if (minBudget) {
+        const threshold = Number(minBudget);
+        if (!Number.isFinite(threshold) || projectMaxPrice === null || projectMaxPrice < threshold) return false;
+      }
+      if (maxBudget) {
+        const threshold = Number(maxBudget);
+        if (!Number.isFinite(threshold) || projectMinPrice === null || projectMinPrice > threshold) return false;
+      }
+      if (minSize) {
+        const threshold = Number(minSize);
+        if (!Number.isFinite(threshold) || p.maxAreaSqft == null || p.maxAreaSqft < threshold) return false;
+      }
+      if (maxSize) {
+        const threshold = Number(maxSize);
+        if (!Number.isFinite(threshold) || p.minAreaSqft == null || p.minAreaSqft > threshold) return false;
+      }
       if (category === "SAVED") return saved.has(p._id);
       return matchesCategory(p.projectType, category);
     });
@@ -215,7 +280,17 @@ export default function InventoryPage() {
       return scoreOf(b) - scoreOf(a);
     });
     return list;
-  }, [projects, search, category, sort, saved, nearMe, coords]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [projects, search, category, sort, saved, nearMe, coords, cityFilter, developerFilter, availabilityFilter, minBudget, maxBudget, minSize, maxSize]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function clearFilters() {
+    setCityFilter("");
+    setDeveloperFilter("");
+    setAvailabilityFilter("ALL");
+    setMinBudget("");
+    setMaxBudget("");
+    setMinSize("");
+    setMaxSize("");
+  }
 
   return (
     <>
@@ -223,111 +298,209 @@ export default function InventoryPage() {
 
       <SiteNav />
 
-      <main
-        className="truvi-inventory-surface min-h-screen px-4 pb-28 pt-[calc(7.5rem+env(safe-area-inset-top))] text-white sm:px-6 md:px-10 md:pt-32"
-      >
-        {/* ── Header + search ── */}
-        <div className="mx-auto max-w-3xl text-center">
-          <h1 className="font-display text-2xl font-medium tracking-tight md:text-4xl">
-            Find your <span className="text-gradient-trust">property</span>
-          </h1>
-          <p className="mx-auto mt-1.5 max-w-xl text-sm text-muted-foreground">
-            Explore property listings, review their verification evidence and compare live inventory.
-          </p>
+      <main className="truvi-inventory-surface min-h-screen px-4 pb-28 pt-[calc(7.5rem+env(safe-area-inset-top))] text-white sm:px-6 md:px-10 md:pt-32">
+        <div className="mx-auto max-w-[1320px]">
+          {/* Editorial title + search create a calmer, more deliberate first view. */}
+          <section className="relative isolate overflow-hidden rounded-[28px] border border-white/10 bg-[linear-gradient(125deg,rgba(20,25,33,0.9),rgba(10,14,20,0.76)_58%,rgba(15,24,34,0.82))] px-5 py-7 shadow-[0_26px_80px_rgba(0,0,0,0.22)] sm:rounded-[34px] sm:px-8 sm:py-9 lg:px-12 lg:py-12">
+            <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-32 -z-10 size-[28rem] rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.16),transparent_68%)]" />
+            <div className="grid items-end gap-8 lg:grid-cols-[1.1fr_0.9fr] lg:gap-12">
+              <div className="max-w-2xl">
+                <p className="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.3em] text-sky-300 sm:text-xs">
+                  <span className="h-px w-8 bg-sky-300/70" /> Truvi project collection
+                </p>
+                <h1 className="mt-4 max-w-2xl font-display text-[2.65rem] font-medium leading-[1.04] tracking-[-0.035em] text-white sm:text-5xl lg:text-[3.7rem]">
+                  Find a place <span className="text-gradient-trust">worth owning.</span>
+                </h1>
+                <p className="mt-4 max-w-xl text-sm leading-6 text-white/65 sm:text-base sm:leading-7">
+                  Explore project details, listed prices, live availability where provided, and a real team ready to help.
+                </p>
+              </div>
 
-          <div className="relative mx-auto mt-4 max-w-xl">
-            <Search size={19} strokeWidth={2.2} className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-sky-300" />
-            <input
-              type="text"
-              placeholder="Search city, locality or project…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-12 w-full rounded-full border border-white/12 bg-white/[0.05] pl-11 pr-11 text-sm text-white placeholder:text-white/30 outline-none backdrop-blur transition focus:border-[var(--trust)]/60 focus:shadow-[0_0_24px_rgba(59,130,246,0.15)]"
-            />
-            {search && (
-              <button onClick={() => setSearch("")} aria-label="Clear search" className="absolute right-3 top-1/2 -translate-y-1/2 grid size-7 place-items-center rounded-full text-white/50 hover:bg-white/10">
-                <X size={15} />
-              </button>
+              <div className="rounded-[22px] border border-white/10 bg-black/25 p-3 backdrop-blur-xl sm:p-4">
+                <label htmlFor="inventory-search" className="mb-2 block px-1 text-[10px] font-semibold uppercase tracking-[0.2em] text-white/45">
+                  Search the collection
+                </label>
+                <div className="relative">
+                  <Search size={18} strokeWidth={1.8} className="pointer-events-none absolute left-4 top-1/2 z-10 -translate-y-1/2 text-sky-300" />
+                  <input
+                    id="inventory-search"
+                    type="search"
+                    placeholder="Project, city or neighbourhood"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    className="h-12 w-full rounded-[15px] border border-white/10 bg-white/[0.055] pl-11 pr-11 text-sm text-white placeholder:text-white/35 outline-none transition focus:border-[var(--trust)]/60 focus:bg-white/[0.075] focus:ring-2 focus:ring-sky-400/10"
+                  />
+                  {search && (
+                    <button onClick={() => setSearch("")} aria-label="Clear search" className="absolute right-3 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-full text-white/55 transition hover:bg-white/10 hover:text-white">
+                      <X size={15} />
+                    </button>
+                  )}
+                </div>
+                <div className="mt-3 flex items-center justify-between gap-3 px-1">
+                  <p className="text-xs text-white/45">Search across locations and projects</p>
+                  <button
+                    onClick={toggleNearMe}
+                    aria-pressed={nearMe}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition ${nearMe ? "border-[var(--trust)]/60 bg-[var(--trust)]/15 text-sky-200" : "border-white/12 bg-white/[0.04] text-white/75 hover:bg-white/[0.09]"}`}
+                  >
+                    <Navigation size={13} className={nearMe && locStatus === "loading" ? "animate-pulse" : ""} />
+                    {nearMe ? "Nearest" : "Near me"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* Simple category navigation keeps the collection easy to scan. */}
+          <nav aria-label="Property categories" className="mt-8 overflow-x-auto border-b border-white/10 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div className="flex min-w-max items-center gap-1.5 pb-3">
+              {CATEGORY_FILTERS.map((filter) => {
+                const active = category === filter.key;
+                return (
+                  <button
+                    key={filter.key}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => selectCategory(filter.key)}
+                    className={`rounded-full px-4 py-2.5 text-sm transition ${active ? "bg-[var(--trust)] font-semibold text-white shadow-[0_6px_20px_rgba(59,130,246,0.2)]" : "border border-transparent text-white/60 hover:border-white/10 hover:bg-white/[0.045] hover:text-white"}`}
+                  >
+                    {filter.label}
+                  </button>
+                );
+              })}
+            </div>
+          </nav>
+
+          <section aria-label="Filter projects" className="mt-5 rounded-[22px] border border-white/10 bg-[#0b0f16]/90 p-4 sm:p-5">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/40">Find the right fit</p>
+                <p className="mt-1 text-xs text-white/60">Filter live Truvi project data by location, price and availability.</p>
+              </div>
+              <div className="flex items-center gap-3">
+                {activeFilterCount > 0 && <button type="button" onClick={clearFilters} className="text-xs font-medium text-sky-200 transition hover:text-white">Clear {activeFilterCount} filter{activeFilterCount === 1 ? "" : "s"}</button>}
+                <button
+                  type="button"
+                  aria-expanded={showMoreFilters}
+                  aria-controls="project-more-filters"
+                  onClick={() => setShowMoreFilters((current) => !current)}
+                  className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.035] px-3.5 py-2 text-xs font-semibold text-white/80 transition hover:border-white/20 hover:bg-white/[0.07]"
+                >
+                  <SlidersHorizontal size={14} /> {showMoreFilters ? "Fewer filters" : "More filters"}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+              <label className="block">
+                <span className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-medium uppercase tracking-[0.12em] text-white/45"><MapPin size={12} /> City</span>
+                <select value={cityFilter} onChange={(event) => setCityFilter(event.target.value)} aria-label="Filter by city" className="h-11 w-full rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none transition focus:border-sky-400/60 [&>option]:bg-[#0a0d14]">
+                  <option value="">All cities</option>
+                  {cities.map((city) => <option key={city} value={city}>{city}</option>)}
+                </select>
+              </label>
+              <fieldset className="min-w-0">
+                <legend className="mb-1.5 px-1 text-[10px] font-medium uppercase tracking-[0.12em] text-white/45">Budget (₹)</legend>
+                <div className="flex gap-2">
+                  <input type="number" min="0" inputMode="numeric" aria-label="Minimum budget in rupees" placeholder="Min" value={minBudget} onChange={(event) => setMinBudget(event.target.value)} className="h-11 min-w-0 w-1/2 rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-sky-400/60" />
+                  <input type="number" min="0" inputMode="numeric" aria-label="Maximum budget in rupees" placeholder="Max" value={maxBudget} onChange={(event) => setMaxBudget(event.target.value)} className="h-11 min-w-0 w-1/2 rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-sky-400/60" />
+                </div>
+              </fieldset>
+              <label className="block">
+                <span className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-medium uppercase tracking-[0.12em] text-white/45"><ShieldCheck size={12} /> Availability</span>
+                <select value={availabilityFilter} onChange={(event) => setAvailabilityFilter(event.target.value as "ALL" | "AVAILABLE" | "SOLD_OUT")} aria-label="Filter by availability" className="h-11 w-full rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none transition focus:border-sky-400/60 [&>option]:bg-[#0a0d14]">
+                  <option value="ALL">All availability</option>
+                  <option value="AVAILABLE">Available projects</option>
+                  <option value="SOLD_OUT">Sold out</option>
+                </select>
+              </label>
+              <label className="block">
+                <span className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-medium uppercase tracking-[0.12em] text-white/45"><Building2 size={12} /> Developer</span>
+                <select value={developerFilter} onChange={(event) => setDeveloperFilter(event.target.value)} aria-label="Filter by developer" className="h-11 w-full rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none transition focus:border-sky-400/60 [&>option]:bg-[#0a0d14]">
+                  <option value="">All developers</option>
+                  {developers.map((developer) => <option key={developer.id} value={developer.id}>{developer.name}</option>)}
+                </select>
+              </label>
+            </div>
+
+            {showMoreFilters && (
+              <div id="project-more-filters" className="mt-3 grid gap-2.5 border-t border-white/[0.08] pt-3 sm:grid-cols-2">
+                <fieldset className="min-w-0">
+                  <legend className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-medium uppercase tracking-[0.12em] text-white/45"><Ruler size={12} /> Project size (sq ft)</legend>
+                  <div className="flex gap-2">
+                    <input type="number" min="0" inputMode="numeric" aria-label="Minimum project size in square feet" placeholder="Min sq ft" value={minSize} onChange={(event) => setMinSize(event.target.value)} className="h-11 min-w-0 w-1/2 rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-sky-400/60" />
+                    <input type="number" min="0" inputMode="numeric" aria-label="Maximum project size in square feet" placeholder="Max sq ft" value={maxSize} onChange={(event) => setMaxSize(event.target.value)} className="h-11 min-w-0 w-1/2 rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none placeholder:text-white/35 focus:border-sky-400/60" />
+                  </div>
+                  <p className="mt-1.5 px-1 text-[11px] text-white/40">Uses unit sizes entered for each project.</p>
+                </fieldset>
+              </div>
             )}
-          </div>
+          </section>
 
-          {/* Quick action: Near Me — sort listings by distance from the user. */}
-          <div className="mx-auto mt-3 flex max-w-xl justify-center">
-            <button
-              onClick={toggleNearMe}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-4 py-2 text-xs font-semibold transition ${
-                nearMe
-                  ? "border-[var(--trust)]/60 bg-[var(--trust)]/15 text-sky-200"
-                  : "border-white/12 bg-white/[0.04] text-white/70 hover:bg-white/[0.08]"
-              }`}
-            >
-              <Navigation size={13} className={nearMe && locStatus === "loading" ? "animate-pulse" : ""} />
-              {nearMe ? "Nearest to you" : "Near Me"}
-            </button>
-          </div>
+          <section className="mt-6" aria-label="Property results">
+            <div className="flex flex-wrap items-end justify-between gap-4 border-b border-white/10 pb-4">
+              <div>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-white/40">
+                  {category === "SAVED" ? "Your collection" : "Explore Truvi projects"}
+                </p>
+                <h2 className="mt-1 font-display text-xl font-medium text-white sm:text-2xl">
+                  {category === "SAVED" ? "Saved properties" : "Places to make your own"}
+                </h2>
+                <p className="mt-1 text-xs text-white/45 sm:text-sm">
+                  Showing {results.length} of {projects.length} propert{projects.length === 1 ? "y" : "ies"}
+                  {search.trim() ? ` for “${search.trim()}”` : ""}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex h-11 items-center gap-2 rounded-full border border-white/12 bg-white/[0.035] px-4 text-xs text-white/75 transition focus-within:border-white/20">
+                  <SlidersHorizontal size={14} aria-hidden="true" className="text-white/50" />
+                  <span className="sr-only">Sort properties</span>
+                  <select id="inventory-sort-select" name="sort" aria-label="Sort properties" value={sort} onChange={(e) => setSort(e.target.value as SortKey)} className="bg-transparent outline-none [&>option]:bg-[#0a0d14]">
+                    {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
+                  </select>
+                </label>
+              </div>
+            </div>
+
+            {loading ? (
+              <div className="mt-10 grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                {Array.from({ length: 6 }, (_, index) => <div key={index} className="aspect-[0.91] animate-pulse rounded-[26px] border border-white/[0.07] bg-white/[0.035]" />)}
+              </div>
+            ) : results.length === 0 ? (
+              <div className="mt-10 rounded-[24px] border border-white/10 bg-white/[0.025] px-5 py-14 text-center">
+                <p className="font-display text-xl text-white">{category === "SAVED" ? "Your shortlist is waiting" : "No properties found"}</p>
+                <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-white/55">
+                  {category === "SAVED"
+                    ? user ? "Save a property with the heart button and it will appear here." : "Sign in to keep a private shortlist of properties you like."
+                    : "Try another location or clear your search to see more of the collection."}
+                </p>
+                {(search || activeFilterCount > 0 || category !== "ALL") && <button onClick={() => { setSearch(""); clearFilters(); selectCategory("ALL"); }} className="mt-5 rounded-full border border-sky-400/35 px-4 py-2 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/10">Clear filters</button>}
+              </div>
+            ) : (
+              <>
+                <h2 className="sr-only">Property listings</h2>
+                <div className="mt-5 grid items-stretch gap-5 sm:grid-cols-2 xl:grid-cols-3 xl:gap-6">
+                  {results.map((project) => (
+                    <ListingCard
+                      key={project._id}
+                      project={project}
+                      isPrime={!!project.isPrimeListing}
+                      saved={saved.has(project._id)}
+                      onToggleSaved={() => toggleSaved(project._id)}
+                      onOpenScore={() => setScoreProject(project)}
+                      offer={offerByProject.get(project._id) ?? null}
+                      onOpenOffer={() => setOfferProject(project)}
+                      onAddLead={!user || canAddLead ? () => openAddLead(project) : undefined}
+                    />
+                  ))}
+                </div>
+              </>
+            )}
+          </section>
         </div>
-
-        {/* ── Result count + sort ── */}
-        <div className="mx-auto mt-6 max-w-7xl">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground">
-              {category === "SAVED" && <span className="mr-2 text-sky-200">Saved · </span>}
-              <span className="font-semibold text-white">{results.length}</span> propert{results.length !== 1 ? "ies" : "y"}
-            </p>
-            <label className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/[0.04] px-3 py-1.5 text-xs text-white/80">
-              <SlidersHorizontal size={13} aria-hidden="true" className="text-white/50" />
-              <span className="sr-only">Sort properties</span>
-              <select
-                id="inventory-sort-select"
-                name="sort"
-                aria-label="Sort properties"
-                value={sort}
-                onChange={(e) => setSort(e.target.value as SortKey)}
-                className="bg-transparent outline-none [&>option]:bg-[#0a0d14]"
-              >
-                {SORTS.map((s) => <option key={s.key} value={s.key}>{s.label}</option>)}
-              </select>
-            </label>
-          </div>
-        </div>
-
-        {/* ── Results ── */}
-        {loading ? (
-          <div className="mt-20 flex flex-col items-center gap-3 text-muted-foreground">
-            <div className="size-8 animate-spin rounded-full border-2 border-white/20 border-t-[var(--trust)]" />
-            <p className="text-sm">Loading properties…</p>
-          </div>
-        ) : results.length === 0 ? (
-          <p className="mt-16 text-center text-sm text-muted-foreground">
-            {category === "SAVED"
-              ? user
-                ? "No saved properties yet — tap the heart on a listing to save it."
-                : "Log in to save properties and see them here."
-              : "No properties match your search."}
-          </p>
-        ) : (
-          <>
-          <h2 className="sr-only">Property listings</h2>
-          <div className="mx-auto mt-6 grid max-w-7xl gap-5 sm:grid-cols-2 xl:grid-cols-3">
-            {results.map((project) => (
-              <ListingCard
-                key={project._id}
-                project={project}
-                isPrime={!!project.isPrimeListing}
-                saved={saved.has(project._id)}
-                onToggleSaved={() => toggleSaved(project._id)}
-                onOpenScore={() => setScoreProject(project)}
-                offer={offerByProject.get(project._id) ?? null}
-                onOpenOffer={() => setOfferProject(project)}
-                onAddLead={!user || canAddLead ? () => openAddLead(project) : undefined}
-              />
-            ))}
-          </div>
-          </>
-        )}
       </main>
 
-      {/* Truvi Score breakdown — opens as a popup right on the inventory page. */}
+      {/* Truvi Score breakdown — opens as a popup right on the projects page. */}
       {scoreProject && (
         <ScoreModal project={scoreProject} onClose={() => setScoreProject(null)} />
       )}
@@ -375,7 +548,7 @@ function ScoreModal({ project, onClose }: { project: Project; onClose: () => voi
         <div className="overflow-y-auto px-4 py-4">
           <ListingIntelligence projectId={project._id} />
           <Link
-            to={`/inventory/${project._id}/presentation`}
+            to={`/projects/${project._id}/presentation`}
             onClick={onClose}
             className="mt-4 flex items-center justify-center gap-1.5 rounded-full border border-white/15 bg-white/[0.04] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/[0.08]"
           >
@@ -423,27 +596,27 @@ function ListingCard({
     `Hi Truvi Ventures, I'm interested in ${project.name} at ${project.location}, ${project.city}. Please share the details.`,
   );
 
-  const frame = isPrime
-    ? "linear-gradient(160deg, rgba(251,191,36,0.65), rgba(251,191,36,0.12) 45%, rgba(255,255,255,0.06) 85%)"
-    : "linear-gradient(160deg, rgba(255,255,255,0.18), rgba(59,130,246,0.18) 45%, rgba(255,255,255,0.04) 85%)";
-
   return (
     <div
-      className="group relative min-w-0 rounded-[22px] p-px transition-transform duration-200 hover:-translate-y-1"
-      style={{ background: frame }}
+      className="group relative min-w-0 rounded-[22px] p-px transition-transform duration-300 hover:-translate-y-1 hover:shadow-[0_24px_55px_rgba(0,0,0,0.32)]"
+      style={{
+        background: isPrime
+          ? "linear-gradient(160deg, rgba(251,191,36,0.65), rgba(251,191,36,0.12) 45%, rgba(255,255,255,0.06) 85%)"
+          : "linear-gradient(160deg, rgba(255,255,255,0.18), rgba(59,130,246,0.18) 45%, rgba(255,255,255,0.04) 85%)",
+      }}
     >
-      <div className="overflow-hidden rounded-[21px] bg-[#0a0d14]">
+      <div className="flex h-full flex-col overflow-hidden rounded-[21px] bg-[#0a0d14]">
         {/* Media carousel (images + videos) → details */}
-        <div className="relative aspect-[16/11] w-full overflow-hidden">
+        <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#111720]">
           <MediaCarousel
             media={project.media}
             fallback={project.coverImageUrl}
             alt={project.name}
-            onOpen={() => navigate(`/inventory/${project._id}/presentation`)}
+            onOpen={() => navigate(`/projects/${project._id}/presentation`)}
             className="absolute inset-0 h-full w-full"
             thumb
           />
-          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/25" />
+          <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/5 to-black/25" />
           {project.availabilityStatus === "SOLD_OUT" && (
           <SoldOutBadge className="pointer-events-none absolute bottom-3 left-3 z-10 px-3.5 py-1.5 text-xs" />
           )}
@@ -451,7 +624,7 @@ function ListingCard({
           {/* Top badges */}
           <div className="pointer-events-none absolute left-3 top-3 flex flex-wrap gap-1.5">
             {isPrime && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-black shadow-[0_4px_20px_rgba(251,191,36,0.35)]">
+                <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-black shadow-[0_4px_20px_rgba(251,191,36,0.35)]">
                 <Star size={9} fill="currentColor" /> Prime
               </span>
             )}
@@ -468,7 +641,7 @@ function ListingCard({
           </button>
 
           {/* Price + distance + verified on the media */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-3">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-between gap-2 p-4 sm:p-5">
             <span className="inline-flex items-center rounded-full bg-white/95 px-3 py-1 font-display text-sm font-bold text-[#0a0d14] shadow-lg">
               {priceBadge(project)}
             </span>
@@ -488,10 +661,10 @@ function ListingCard({
         </div>
 
         {/* Body → details */}
-        <Link to={`/inventory/${project._id}/presentation`} className="block">
-          <div className="p-4">
+        <Link to={`/projects/${project._id}/presentation`} className="block flex-1">
+          <div className="p-4 sm:p-5">
             <div className="flex items-start justify-between gap-2">
-              <h2 className="min-w-0 truncate font-display text-base font-semibold text-white">{project.name}</h2>
+              <h2 className="min-w-0 line-clamp-2 font-display text-lg font-semibold leading-snug text-white">{project.name}</h2>
               {(() => {
                 const score = project.truviScore ?? project.trustScore;
                 if (typeof score !== "number") return null;
@@ -500,7 +673,7 @@ function ListingCard({
                   <button
                     type="button"
                     onClick={(e) => { e.preventDefault(); e.stopPropagation(); onOpenScore(); }}
-                    className="inline-flex shrink-0 flex-col items-center rounded-xl border border-sky-400/30 bg-sky-500/10 px-2 py-1 leading-none text-sky-200 transition hover:bg-sky-500/20"
+                    className="inline-flex shrink-0 flex-col items-center rounded-xl border border-sky-400/30 bg-sky-500/10 px-2.5 py-1.5 leading-none text-sky-200 transition hover:bg-sky-500/20"
                     title="Truvi Score — tap to see why"
                   >
                     <span className="text-[8px] font-semibold uppercase tracking-[0.14em] text-sky-300/80">Truvi Score</span>
@@ -509,30 +682,30 @@ function ListingCard({
                 );
               })()}
             </div>
-            <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-white/65">
+            <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-white/55">
               <MapPin size={12} className="shrink-0" />
               <span className="min-w-0 truncate">{project.location}, {project.city}{devName ? ` · ${devName}` : ""}</span>
             </p>
 
             {/* Meta chips */}
-            <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px] text-white/70">
-              {typeLabel && <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5">{typeLabel}</span>}
-              {possessionYear && <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5">Possession {possessionYear}</span>}
+            <div className="mt-4 flex flex-wrap gap-1.5 text-[10px] text-white/70">
+              {typeLabel && <span className="rounded-full border border-white/10 bg-white/[0.035] px-2.5 py-1">{typeLabel}</span>}
+              {possessionYear && <span className="rounded-full border border-white/10 bg-white/[0.035] px-2.5 py-1">Possession {possessionYear}</span>}
               {(() => {
                 // Server-computed: declared total → largest unit number entered →
                 // counted rows. Label as "plots" for plotted/land projects.
                 const count = project.plotCount ?? project.totalUnits ?? project.unitCount ?? 0;
                 if (count <= 0) return null;
                 const noun = project.projectType === "PLOTTED" || project.projectType === "LAND" ? "plots" : "units";
-                return <span className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5">{count} {noun}</span>;
+                return <span className="rounded-full border border-white/10 bg-white/[0.035] px-2.5 py-1">{count} {noun}</span>;
               })()}
               {(project.unitCount ?? 0) > 0 && (
-                <span className={`rounded-md border px-2 py-0.5 ${project.availabilityStatus === "SOLD_OUT" ? "border-red-400/30 bg-red-500/10 text-red-200" : "border-emerald-400/25 bg-emerald-500/10 text-emerald-200"}`}>
+                <span className={`rounded-full border px-2.5 py-1 ${project.availabilityStatus === "SOLD_OUT" ? "border-red-400/30 bg-red-500/10 text-red-200" : "border-emerald-400/25 bg-emerald-500/10 text-emerald-200"}`}>
                   {project.availabilityStatus === "SOLD_OUT" ? "Project sold out" : `${project.availableUnits ?? 0} available`}
                 </span>
               )}
               {typeof project.viewCount === "number" && project.viewCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5"><Eye size={10} /> {project.viewCount}</span>
+                <span className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-white/[0.035] px-2.5 py-1"><Eye size={10} /> {project.viewCount}</span>
               )}
             </div>
 
@@ -541,19 +714,19 @@ function ListingCard({
         </Link>
 
         {/* Actions row */}
-        <div className="flex items-center gap-2 border-t border-white/8 p-3">
+        <div className="mt-auto flex items-center gap-2 border-t border-white/[0.08] p-3.5">
           <a
             href={`https://wa.me/${WA_NUMBER}?text=${waText}`}
             target="_blank"
             rel="noreferrer"
             onClick={(e) => e.stopPropagation()}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[var(--trust)] to-[#2563eb] py-2.5 text-xs font-semibold text-white transition hover:shadow-[0_0_22px_rgba(59,130,246,0.35)]"
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[var(--trust)] to-[#2563eb] py-2.5 text-xs font-semibold text-white transition hover:shadow-[0_0_22px_rgba(59,130,246,0.25)]"
           >
             <MessageCircle size={14} /> Contact
           </a>
           <Link
-            to={`/inventory/${project._id}/presentation`}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/[0.04] py-2.5 text-xs font-semibold text-white transition hover:bg-white/[0.08]"
+            to={`/projects/${project._id}/presentation`}
+            className="flex flex-1 items-center justify-center gap-1.5 rounded-full border border-white/12 bg-white/[0.025] py-2.5 text-xs font-semibold text-white/80 transition hover:bg-white/[0.07] hover:text-white"
           >
             View <ArrowRight size={13} />
           </Link>

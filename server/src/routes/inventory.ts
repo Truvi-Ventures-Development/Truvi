@@ -88,13 +88,14 @@ router.get("/", async (_req, res) => {
     mediaMap.set(id, [...list].sort((a, b) => (a.type === b.type ? 0 : a.type === "image" ? -1 : 1)));
   }
 
-  const statsById = new Map<string, { unitCount: number; available: number; maxUnitNo: number; minPrice: number | null; maxPrice: number | null; minRate: number | null }>();
+  const statsById = new Map<string, { unitCount: number; available: number; maxUnitNo: number; minPrice: number | null; maxPrice: number | null; minRate: number | null; minAreaSqft: number | null; maxAreaSqft: number | null }>();
   for (const unit of unitRows) {
     const id = String(unit.projectId);
-    const existing = statsById.get(id) ?? { unitCount: 0, available: 0, maxUnitNo: 0, minPrice: null, maxPrice: null, minRate: null };
+    const existing = statsById.get(id) ?? { unitCount: 0, available: 0, maxUnitNo: 0, minPrice: null, maxPrice: null, minRate: null, minAreaSqft: null, maxAreaSqft: null };
     const nextMinPrice = existing.minPrice === null || unit.price < existing.minPrice ? unit.price : existing.minPrice;
     const nextMaxPrice = existing.maxPrice === null || unit.price > existing.maxPrice ? unit.price : existing.maxPrice;
     const unitRate = unit.areaSqft > 0 ? unit.price / unit.areaSqft : null;
+    const unitArea = unit.areaSqft > 0 ? unit.areaSqft : null;
     const nextMinRate = existing.minRate === null || (unitRate !== null && unitRate < existing.minRate) ? unitRate : existing.minRate;
     // The developer often enters the total plot count as the unit number ("32");
     // track the largest numeric unit number so the card can show that count.
@@ -106,6 +107,8 @@ router.get("/", async (_req, res) => {
       minPrice: nextMinPrice,
       maxPrice: nextMaxPrice,
       minRate: nextMinRate,
+      minAreaSqft: unitArea === null ? existing.minAreaSqft : existing.minAreaSqft === null ? unitArea : Math.min(existing.minAreaSqft, unitArea),
+      maxAreaSqft: unitArea === null ? existing.maxAreaSqft : existing.maxAreaSqft === null ? unitArea : Math.max(existing.maxAreaSqft, unitArea),
     });
   }
 
@@ -126,6 +129,8 @@ router.get("/", async (_req, res) => {
       minPrice: stats?.minPrice ?? null,
       maxPrice: stats?.maxPrice ?? null,
       minRate: stats?.minRate ? Math.round(stats.minRate) : null,
+      minAreaSqft: stats?.minAreaSqft ?? null,
+      maxAreaSqft: stats?.maxAreaSqft ?? null,
       coverImageUrl: coverMap.get(String(project._id)) ?? null,
       media: mediaMap.get(String(project._id)) ?? [],
       truviScore: profile.ai.confidenceScore,

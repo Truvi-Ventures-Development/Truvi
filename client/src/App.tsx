@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, type ReactNode } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { AnimatePresence, motion } from "framer-motion";
 import { Toaster } from "sonner";
 import ChunkLoadBoundary from "@/components/ChunkLoadBoundary";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
@@ -12,6 +12,10 @@ import AskTruvi from "@/components/AskTruvi";
 import { CursorGlow } from "@/components/landing/CursorGlow";
 import { useTheme, ThemeToggle } from "@/components/theme/ThemeProvider";
 import { DashboardSkeleton, RouteSkeleton } from "@/components/ui/PageSkeleton";
+// Keep auth screens eager so switching between them never triggers a route
+// chunk download or the global Suspense loading screen.
+import LoginPage from "@/pages/LoginPage";
+import SignupPage from "@/pages/SignupPage";
 
 const AmbientBackground = lazy(() =>
   import("@/components/landing/AmbientBackground").then((m) => ({ default: m.AmbientBackground })),
@@ -38,8 +42,6 @@ const AskTruviPage = lazy(() => import("@/pages/AskTruviPage"));
 const HomePage = lazy(() => import("@/pages/HomePage"));
 const JoinPage = lazy(() => import("@/pages/JoinPage"));
 const AboutPage = lazy(() => import("@/pages/AboutPage"));
-const LoginPage = lazy(() => import("@/pages/LoginPage"));
-const SignupPage = lazy(() => import("@/pages/SignupPage"));
 const ForgotPasswordPage = lazy(() => import("@/pages/ForgotPasswordPage"));
 const VerifyEmailPage = lazy(() => import("@/pages/VerifyEmailPage"));
 const UnauthorizedPage = lazy(() => import("@/pages/UnauthorizedPage"));
@@ -161,7 +163,7 @@ function RouteFallback() {
  * expose the same theme preference even though they don't render SiteNav. */
 function StandaloneThemeToggle() {
   const { pathname } = useLocation();
-  const visible = pathname === "/welcome" || /^\/inventory\/[^/]+\/3d$/.test(pathname);
+  const visible = pathname === "/welcome" || /^\/(?:inventory|projects)\/[^/]+\/3d$/.test(pathname);
   return visible ? (
     <div className="fixed right-4 top-4 z-[120]">
       <ThemeToggle showLabel={false} />
@@ -228,7 +230,9 @@ function PageTransition({ children }: { children: ReactNode }) {
   // use a quick opacity-only fade. Desktop keeps the richer motion.
   // The admin OS is one persistent shell: keep it mounted while moving between
   // its modules (only its content area changes), instead of re-animating.
-  const transitionKey = pathname.startsWith("/admin/") ? "/admin" : pathname;
+  const normalizedPath = pathname.replace(/\/+$/, "") || "/";
+  const authSwitchRoute = normalizedPath === "/login" || normalizedPath === "/signup";
+  const transitionKey = authSwitchRoute ? "/auth-switch" : pathname.startsWith("/admin/") ? "/admin" : pathname;
   const employeeShell = pathname.replace(/\/+$/, "") === "/employee/dashboard";
   const ownShell = hasOwnShell(pathname) || employeeShell;
   const globalNavVisible = useGlobalNavVisible();
@@ -236,24 +240,52 @@ function PageTransition({ children }: { children: ReactNode }) {
   // with the viewport even if a previous route left the shared-nav state stale.
   const navOffset = globalNavVisible && !ownShell;
   const user = useAuthStore((s) => s.user);
-  // The "← Back" link sits just under the app-level navbar, in the page flow.
-  const pageBack = navOffset && pathname !== "/investor-club" && showsNavBack(pathname, user ? dashboardPath(user) : null);
+  // Keep auth screens focused; the global navbar already provides navigation.
+  // Other secondary pages retain their contextual back link.
+  const authRoute = authSwitchRoute || ["/forgot-password", "/verify-email"].includes(normalizedPath);
+  const pageBack = navOffset && !authRoute && pathname !== "/investor-club" && showsNavBack(pathname, user ? dashboardPath(user) : null);
   return (
-    <motion.div
-      key={transitionKey}
-      initial={{ opacity: 0, y: IS_TOUCH ? 0 : 24 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: IS_TOUCH ? 0.18 : 0.5, ease: [0.22, 1, 0.36, 1] }}
-      className={`relative z-10 min-h-full ${ownShell ? "has-own-shell" : ""} ${employeeShell ? "has-employee-shell" : ""} ${navOffset ? "has-global-nav" : ""} ${pageBack ? "has-page-back" : ""}`}
-      // Leave room for the app-level navbar at the top (inside the page's
-      // height, so short pages don't scroll) and for the app's bottom tab bar.
-      style={{
-        ...(navOffset ? { paddingTop: GLOBAL_NAV_OFFSET } : {}),
-      }}
-    >
-      {pageBack && <PageBackLink />}
-      {children}
-    </motion.div>
+    <AnimatePresence mode="wait" initial={false}>
+      <motion.div
+        key={transitionKey}
+        initial={{ opacity: 0, y: !authRoute && !IS_TOUCH ? 24 : 0 }}
+        animate={{ opacity: 1, y: 0 }}
+        exit={{ opacity: 0, y: !authRoute && !IS_TOUCH ? -8 : 0 }}
+        transition={{ duration: authRoute ? 0.16 : IS_TOUCH ? 0.18 : 0.5, ease: [0.22, 1, 0.36, 1] }}
+        className={`relative z-10 min-h-full ${ownShell ? "has-own-shell" : ""} ${employeeShell ? "has-employee-shell" : ""} ${navOffset ? "has-global-nav" : ""} ${pageBack ? "has-page-back" : ""}`}
+        // Leave room for the app-level navbar at the top (inside the page's
+        // height, so short pages don't scroll) and for the app's bottom tab bar.
+        style={{
+          ...(navOffset ? { paddingTop: GLOBAL_NAV_OFFSET } : {}),
+        }}
+      >
+        {pageBack && <PageBackLink />}
+        {children}
+      </motion.div>
+    </AnimatePresence>
+  );
+}
+
+/** Crossfade only the auth form while keeping its shared photo shell mounted. */
+function AuthRouteTransition() {
+  const { pathname } = useLocation();
+  const normalizedPath = pathname.replace(/\/+$/, "") || "/";
+
+  return (
+    <div className="grid min-w-0">
+      <AnimatePresence initial={false} mode="sync">
+        <motion.div
+          key={normalizedPath}
+          initial={{ opacity: 0, x: 10 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -10 }}
+          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+          className="[grid-area:1/1] min-w-0"
+        >
+          <Outlet />
+        </motion.div>
+      </AnimatePresence>
+    </div>
   );
 }
 
@@ -402,20 +434,25 @@ export default function App() {
         <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
         <Route path="/grievance" element={<GrievancePage />} />
         <Route path="/restore-account" element={<RestoreAccountPage />} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/signup" element={<SignupPage />} />
+        <Route element={<AuthRouteTransition />}>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/signup" element={<SignupPage />} />
+        </Route>
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/employee/activate" element={<EmployeeActivatePage />} />
         <Route path="/marketing/activate" element={<MarketingPartnerActivatePage />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
-        {/* Public inventory */}
+        {/* Public projects (legacy /inventory URLs remain supported). */}
+        <Route path="/projects" element={<InventoryPage />} />
         <Route path="/inventory" element={<InventoryPage />} />
         <Route path="/map" element={<Suspense fallback={<RouteFallback />}><ProjectsMapPage /></Suspense>} />
+        <Route path="/projects/:id/presentation" element={<ProjectPresentationPage />} />
         <Route path="/inventory/:id/presentation" element={<ProjectPresentationPage />} />
         {/* Dedicated public project landing page (shareable, conversion-focused) */}
         <Route path="/projects/:id" element={<ProjectLandingPage />} />
+        <Route path="/projects/:id/3d" element={<Suspense fallback={<RouteFallback />}><ThreeDViewPage /></Suspense>} />
         <Route path="/inventory/:id/3d" element={<Suspense fallback={<RouteFallback />}><ThreeDViewPage /></Suspense>} />
 
         {/* Marketing Dashboard — access-gated per-user (server enforces). */}

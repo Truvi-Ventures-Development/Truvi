@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { api } from "@/lib/api";
 import { formatINR } from "@/lib/utils";
+import ProjectLocationMap from "@/components/ProjectLocationMap";
 import {
   ArrowLeft, Box, Loader2, MapPin, Maximize2,
   Plane, Footprints, Orbit, RotateCw, Satellite, Moon, Sun, Gamepad2,
@@ -40,7 +41,7 @@ export default function ThreeDViewPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [mode, setMode] = useState<"scene" | "embed">("scene");
+  const [mode, setMode] = useState<"scene" | "embed" | "map">("scene");
   const [preset, setPreset] = useState<ScenePreset>("default");
   const [presetTrigger, setPresetTrigger] = useState(0);
   const [autoRotate, setAutoRotate] = useState(true);
@@ -71,13 +72,16 @@ export default function ThreeDViewPage() {
   }, [id]);
 
   useEffect(() => {
-    document.title = "TRUVI — 3D Property View";
     load()
       .catch((err: any) => setError(err?.response?.data?.error || "Failed to load the listing"))
       .finally(() => setLoading(false));
     // Count this visit (fire-and-forget).
     if (id) api.post(`/inventory/${id}/view`).catch(() => null);
   }, [load, id]);
+
+  useEffect(() => {
+    document.title = project ? `TRUVI — ${project.name} | Project View` : "TRUVI — Project View";
+  }, [project?.name]);
 
   // Live availability: bookings flip plots green → red without a reload.
   useEffect(() => {
@@ -124,14 +128,14 @@ export default function ThreeDViewPage() {
       <header className="flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-6">
         <div className="flex min-w-0 items-center gap-3">
           <Link
-            to="/inventory"
+            to="/projects"
             className="grid size-9 shrink-0 place-items-center rounded-full border border-white/15 text-muted-foreground transition hover:bg-white/10 hover:text-white"
           >
             <ArrowLeft size={15} />
           </Link>
           <div className="min-w-0">
             <p className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.25em] text-sky-300">
-              <Box size={11} /> 3D Property View
+              <Box size={11} /> Project View
             </p>
             {project && (
               <>
@@ -143,11 +147,29 @@ export default function ThreeDViewPage() {
             )}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+          {project && (
+            <button
+              onClick={() => {
+                setSelected(null);
+                setView2D(false);
+                setMode((current) => current === "map" ? "scene" : "map");
+              }}
+              aria-label={mode === "map" ? "Return to 3D project view" : "Open Google Maps"}
+              aria-pressed={mode === "map"}
+              className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-2 text-xs font-medium transition sm:px-4 ${mode === "map" ? "border-sky-400/45 bg-sky-500/20 text-sky-100" : "border-white/15 bg-white/5 text-white hover:bg-white/10"}`}
+            >
+              <MapPin size={13} />
+              <span className="hidden sm:inline">{mode === "map" ? "3D project view" : "Google Maps"}</span>
+            </button>
+          )}
           {project?.masterPlanUrl && (
             <button
-              onClick={() => setView2D((v) => !v)}
-              className="inline-flex items-center gap-2 rounded-full border border-[#e8c877]/40 bg-[#e8c877]/10 px-4 py-2 text-xs font-medium text-[#e8c877] transition hover:bg-[#e8c877]/20"
+              onClick={() => {
+                setMode("scene");
+                setView2D((v) => !v);
+              }}
+              className="inline-flex items-center gap-2 rounded-full border border-[#e8c877]/40 bg-[#e8c877]/10 px-2.5 py-2 text-xs font-medium text-[#e8c877] transition hover:bg-[#e8c877]/20 sm:px-4"
             >
               {view2D ? <Box size={13} /> : <MapIcon size={13} />}
               <span className="hidden sm:inline">
@@ -157,16 +179,16 @@ export default function ThreeDViewPage() {
           )}
           {project?.threeDModelUrl && (
             <button
-              onClick={() => setMode((m) => (m === "scene" ? "embed" : "scene"))}
-              className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-white transition hover:bg-white/10"
+              onClick={() => setMode((m) => (m === "embed" ? "scene" : "embed"))}
+              className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-2.5 py-2 text-xs font-medium text-white transition hover:bg-white/10 sm:px-4"
             >
-              {mode === "scene" ? <Satellite size={13} /> : <Box size={13} />}
-              <span className="hidden sm:inline">{mode === "scene" ? "Satellite view" : "3D scene"}</span>
+              {mode === "embed" ? <Box size={13} /> : <Satellite size={13} />}
+              <span className="hidden sm:inline">{mode === "embed" ? "3D scene" : "Satellite view"}</span>
             </button>
           )}
           <button
             onClick={enterFullscreen}
-            className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-4 py-2 text-xs font-medium text-white transition hover:bg-white/10"
+            className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-2.5 py-2 text-xs font-medium text-white transition hover:bg-white/10 sm:px-4"
           >
             <Maximize2 size={13} />
             <span className="hidden sm:inline">Fullscreen</span>
@@ -185,10 +207,12 @@ export default function ThreeDViewPage() {
           <CenterNote>
             <p className="text-lg font-semibold">Listing not found</p>
             <p className="text-sm text-muted-foreground">{error || "This property is no longer available."}</p>
-            <Link to="/inventory" className="mt-2 rounded-full border border-white/15 px-5 py-2.5 text-sm hover:bg-white/10">
-              Back to inventory
+            <Link to="/projects" className="mt-2 rounded-full border border-white/15 px-5 py-2.5 text-sm hover:bg-white/10">
+              Back to projects
             </Link>
           </CenterNote>
+        ) : mode === "map" ? (
+          <ProjectLocationMap project={project} immersive />
         ) : mode === "embed" && project.threeDModelUrl ? (
           <iframe
             src={project.threeDModelUrl}

@@ -312,7 +312,7 @@ export default function TruviInvestPage() {
                     </div>
 
                     <div className="mt-4 flex gap-2 pt-1">
-                      <Link to={`/inventory/${o._id}/presentation`} className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-center text-xs font-semibold text-white hover:bg-emerald-500">View Investment Memo →</Link>
+                      <Link to={`/projects/${o._id}/presentation`} className="flex-1 rounded-lg bg-emerald-600 px-3 py-2 text-center text-xs font-semibold text-white hover:bg-emerald-500">View Investment Memo →</Link>
                       <button onClick={() => goToClub(o.name)} className="rounded-lg border border-white/15 bg-white/5 px-3 py-2 text-xs font-semibold hover:bg-white/10">Interest</button>
                     </div>
                   </div>

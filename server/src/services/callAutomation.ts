@@ -1,0 +1,760 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import { randomUUID } from "node:crypto";
+import { and, asc, count, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { getDb } from "../config/db";
+import { getEnv } from "../config/env";
+import {
+  aiCallSettings,
+  automationJobs,
+  buyerCrmActivities,
+  buyerCrmLeadAssignments,
+  buyerCrmLeads,
+  calls,
+  employees,
+  projects,
+  users,
+  type AutomationJobStatus,
+  type IAutomationJob,
+  type IBuyerCrmLead,
+  type InterestLevel,
+} from "../db/schema";
+import { createNotifications } from "./notificationService";
+import { PRIVATE_UPLOAD_DIR } from "./privateFiles";
+
+const TIME_ZONE = "Asia/Kolkata";
+const RETRY_DELAY_MS = 2 * 60 * 60 * 1000;
+const STALE_JOB_MS = 15 * 60 * 1000;
+const MAX_RECORDING_BYTES = 100 * 1024 * 1024;
+const MAX_RECORDING_REDIRECTS = 3;
+const TERMINAL_BOLNA_STATUSES = new Set(["completed", "no-answer", "busy", "failed", "canceled", "stopped", "error", "balance-low"]);
+let schedulerStarted = false;
+let schedulerRunning = false;
+
+export type CallAutomationConfigStatus = {
+  configured: boolean;
+  bolnaConfigured: boolean;
+  webhookConfigured: boolean;
+  missing: string[];
+};
+
+export function getCallAutomationConfigStatus(): CallAutomationConfigStatus {
+  const env = getEnv();
+  const missing: string[] = [];
+  if (!env.voiceAi.bolnaApiKey) missing.push("BOLNA_API_KEY");
+  if (!env.voiceAi.bolnaAgentId) missing.push("BOLNA_AGENT_ID");
+  if (!env.telephony.webhookToken) missing.push("TELEPHONY_WEBHOOK_TOKEN");
+  if (!/^https:\/\//i.test(env.publicUrl)) missing.push("PUBLIC_URL (HTTPS)");
+  return {
+    configured: missing.length === 0,
+    bolnaConfigured: Boolean(env.voiceAi.bolnaApiKey && env.voiceAi.bolnaAgentId),
+    webhookConfigured: Boolean(env.telephony.webhookToken && /^https:\/\//i.test(env.publicUrl)),
+    missing,
+  };
+}
+
+export function normalizeIndianMobile(value: string | null | undefined): string | null {
+  let digits = String(value ?? "").replace(/\D/g, "");
+  if (digits.startsWith("0091")) digits = digits.slice(4);
+  else if (digits.startsWith("91") && digits.length >= 12) digits = digits.slice(2);
+  if (digits.length === 11 && digits.startsWith("0")) digits = digits.slice(1);
+  return /^[6-9]\d{9}$/.test(digits) ? `+91${digits}` : null;
+}
+
+function parseClock(value: string, fallback: string): number {
+  const match = /^(\d{2}):(\d{2})$/.exec(value || fallback);
+  if (!match) return parseClock(fallback, "09:30");
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (hours > 23 || minutes > 59) return parseClock(fallback, "09:30");
+  return hours * 60 + minutes;
+}
+
+/** Indian Standard Time has no daylight-saving transitions (UTC+05:30). */
+export function nextAllowedCallAt(now: Date, delayMs: number, start = "09:30", end = "19:30"): Date {
+  const proposed = new Date(now.getTime() + Math.max(0, delayMs));
+  const ist = new Date(proposed.getTime() + 330 * 60_000);
+  const currentMinutes = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  const startMinutes = parseClock(start, "09:30");
+  const endMinutes = parseClock(end, "19:30");
+  const target = new Date(Date.UTC(ist.getUTCFullYear(), ist.getUTCMonth(), ist.getUTCDate()));
+  if (currentMinutes < startMinutes) {
+    target.setUTCMinutes(startMinutes);
+  } else if (currentMinutes >= endMinutes) {
+    target.setUTCDate(target.getUTCDate() + 1);
+    target.setUTCMinutes(startMinutes);
+  } else {
+    return proposed;
+  }
+  return new Date(target.getTime() - 330 * 60_000);
+}
+
+export async function getCallAutomationSettings() {
+  const db = getDb();
+  const [settings] = await db.select().from(aiCallSettings).where(eq(aiCallSettings._id, true)).limit(1);
+  return settings ?? {
+    _id: true,
+    autoCallNewLeads: false,
+    autoWhatsAppNewMissedLeads: false,
+    workingStart: "09:30",
+    workingEnd: "19:30",
+    timezone: TIME_ZONE,
+    updatedById: null,
+    updatedAt: new Date(0),
+  };
+}
+
+export async function updateCallAutomationSettings(input: {
+  autoCallNewLeads?: boolean;
+  autoWhatsAppNewMissedLeads?: boolean;
+  updatedById: string;
+}) {
+  const db = getDb();
+  const [current] = await db.select().from(aiCallSettings).where(eq(aiCallSettings._id, true)).limit(1);
+  const nextAutoCall = input.autoCallNewLeads ?? current?.autoCallNewLeads ?? false;
+  if (nextAutoCall && !getCallAutomationConfigStatus().configured) {
+    throw new Error("Complete the Bolna API, agent, HTTPS site URL, and webhook configuration before enabling automatic calls.");
+  }
+  const [updated] = await db.insert(aiCallSettings).values({
+    _id: true,
+    autoCallNewLeads: nextAutoCall,
+    autoWhatsAppNewMissedLeads: input.autoWhatsAppNewMissedLeads ?? current?.autoWhatsAppNewMissedLeads ?? false,
+    updatedById: input.updatedById,
+    updatedAt: new Date(),
+  }).onConflictDoUpdate({
+    target: aiCallSettings._id,
+    set: {
+      autoCallNewLeads: nextAutoCall,
+      autoWhatsAppNewMissedLeads: input.autoWhatsAppNewMissedLeads ?? current?.autoWhatsAppNewMissedLeads ?? false,
+      updatedById: input.updatedById,
+      updatedAt: new Date(),
+    },
+  }).returning();
+  return updated;
+}
+
+/** Called after a new CRM lead is saved. The setting is OFF by default. */
+export async function enqueueAutonomousLeadCall(leadId: string, leadHasConsent: boolean): Promise<void> {
+  if (!leadHasConsent) return;
+  const settings = await getCallAutomationSettings();
+  if (!settings.autoCallNewLeads) return;
+  const db = getDb();
+  const [lead] = await db.select({
+    contactConsent: buyerCrmLeads.contactConsent,
+    contactConsentAt: buyerCrmLeads.contactConsentAt,
+    consentBasis: buyerCrmLeads.consentBasis,
+    createdAt: buyerCrmLeads.createdAt,
+  }).from(buyerCrmLeads).where(eq(buyerCrmLeads._id, leadId)).limit(1);
+  if (!lead?.contactConsent || !lead.contactConsentAt || !lead.consentBasis?.trim()) return;
+  // Bulk backfills/imports may contain historical opt-ins. Only auto-call
+  // recently submitted leads; admins can explicitly queue older leads later.
+  if (lead.createdAt.getTime() < Date.now() - 24 * 60 * 60_000) return;
+  const [recentCall] = await db.select({ _id: calls._id }).from(calls)
+    .where(and(eq(calls.buyerCrmLeadId, leadId), gte(calls.createdAt, new Date(Date.now() - 2 * 60 * 60_000))))
+    .orderBy(desc(calls.createdAt)).limit(1);
+  if (recentCall) return;
+  await db.insert(automationJobs).values({
+    leadId,
+    jobType: "AI_CALL",
+    status: "PENDING",
+    dedupeKey: `lead-ai-call:${leadId}`,
+    runAt: nextAllowedCallAt(new Date(), 30_000, settings.workingStart, settings.workingEnd),
+    maxAttempts: 2,
+    payload: { trigger: "new_lead", manual: false },
+  }).onConflictDoNothing({ target: automationJobs.dedupeKey });
+}
+
+/** Explicit operator action for one consented lead; still obeys calling hours. */
+export async function enqueueManualAiCall(lead: IBuyerCrmLead, actorUserId: string): Promise<IAutomationJob> {
+  if (!lead.contactConsent || !lead.contactConsentAt || !lead.consentBasis?.trim()) {
+    throw new Error("A recorded contact permission is required before queuing this AI call.");
+  }
+  if (["CONVERTED", "LOST"].includes(lead.status)) throw new Error("This lead is closed and cannot be queued for another call.");
+  const recipient = normalizeIndianMobile(lead.phone);
+  if (!recipient) throw new Error("This lead does not have a valid Indian mobile number.");
+  if (!getCallAutomationConfigStatus().configured) throw new Error("Autonomous calling is not configured on the server yet.");
+  const settings = await getCallAutomationSettings();
+  const db = getDb();
+  const [recentCall] = await db.select({ _id: calls._id }).from(calls)
+    .where(and(eq(calls.buyerCrmLeadId, lead._id), gte(calls.createdAt, new Date(Date.now() - 2 * 60 * 60_000))))
+    .orderBy(desc(calls.createdAt)).limit(1);
+  if (recentCall) throw new Error("A call was already placed for this lead in the last two hours.");
+  const [existingJob] = await db.select({ _id: automationJobs._id }).from(automationJobs)
+    .where(and(eq(automationJobs.leadId, lead._id), eq(automationJobs.jobType, "AI_CALL"), inArray(automationJobs.status, ["PENDING", "RUNNING"])))
+    .limit(1);
+  if (existingJob) throw new Error("This lead already has an AI call waiting in the queue.");
+  const [job] = await db.insert(automationJobs).values({
+    leadId: lead._id,
+    jobType: "AI_CALL",
+    status: "PENDING",
+    dedupeKey: `manual-ai-call:${lead._id}:${cryptoRandomId()}`,
+    runAt: nextAllowedCallAt(new Date(), 0, settings.workingStart, settings.workingEnd),
+    maxAttempts: 1,
+    payload: { trigger: "admin_requested", manual: true, actorUserId },
+  }).returning();
+  return job;
+}
+
+function cryptoRandomId(): string {
+  return randomUUID();
+}
+
+/** Cancel queued calls immediately when a lead withdraws permission. */
+export async function cancelPendingLeadCalls(leadId: string): Promise<void> {
+  const db = getDb();
+  await db.update(automationJobs).set({
+    status: "CANCELED",
+    lastError: "Contact permission was withdrawn before the call started.",
+    updatedAt: new Date(),
+  }).where(and(
+    eq(automationJobs.leadId, leadId),
+    eq(automationJobs.jobType, "AI_CALL"),
+    eq(automationJobs.status, "PENDING"),
+  ));
+}
+
+function bolnaApiUrl(pathname: string): string {
+  return `https://api.bolna.ai${pathname}`;
+}
+
+async function bolnaRequest(pathname: string, init?: RequestInit): Promise<Record<string, any>> {
+  const apiKey = getEnv().voiceAi.bolnaApiKey;
+  if (!apiKey) throw new Error("Bolna calling is not configured.");
+  const response = await fetch(bolnaApiUrl(pathname), {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      Accept: "application/json",
+      "Content-Type": "application/json",
+      ...(init?.headers ?? {}),
+    },
+    signal: AbortSignal.timeout(20_000),
+  });
+  const body = await response.json().catch(() => ({})) as Record<string, any>;
+  if (!response.ok) {
+    console.warn(`[call-automation] Bolna returned HTTP ${response.status}.`);
+    throw new Error(response.status === 429 ? "The calling provider is rate limiting requests." : "The calling provider rejected the request.");
+  }
+  return body;
+}
+
+function escapeText(value: unknown, limit = 500): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, " ").trim();
+  return normalized ? normalized.slice(0, limit) : null;
+}
+
+async function callBolna(job: IAutomationJob): Promise<void> {
+  const db = getDb();
+  const [lead] = await db.select().from(buyerCrmLeads).where(eq(buyerCrmLeads._id, job.leadId)).limit(1);
+  if (!lead) {
+    await db.update(automationJobs).set({ status: "CANCELED", lastError: "Lead no longer exists.", updatedAt: new Date() }).where(eq(automationJobs._id, job._id));
+    return;
+  }
+  if (!lead.contactConsent || !lead.contactConsentAt || !lead.consentBasis?.trim()) {
+    await db.update(automationJobs).set({ status: "CANCELED", lastError: "Recorded contact permission is missing or was withdrawn.", updatedAt: new Date() }).where(eq(automationJobs._id, job._id));
+    return;
+  }
+  if (["CONVERTED", "LOST"].includes(lead.status)) {
+    await db.update(automationJobs).set({ status: "CANCELED", lastError: "Lead is closed.", updatedAt: new Date() }).where(eq(automationJobs._id, job._id));
+    return;
+  }
+  const isManual = job.payload?.manual === true;
+  const settings = await getCallAutomationSettings();
+  if (!isManual && !settings.autoCallNewLeads) {
+    await db.update(automationJobs).set({ status: "CANCELED", lastError: "Automatic calling was switched off before the call began.", updatedAt: new Date() }).where(eq(automationJobs._id, job._id));
+    return;
+  }
+  const allowedAt = nextAllowedCallAt(new Date(), 0, settings.workingStart, settings.workingEnd);
+  if (allowedAt.getTime() - Date.now() > 1_000) {
+    await db.update(automationJobs).set({ status: "PENDING", runAt: allowedAt, updatedAt: new Date() })
+      .where(eq(automationJobs._id, job._id));
+    return;
+  }
+  if (!getCallAutomationConfigStatus().configured) {
+    await db.update(automationJobs).set({ status: "FAILED", lastError: "Bolna agent or HTTPS webhook configuration is missing.", updatedAt: new Date() }).where(eq(automationJobs._id, job._id));
+    return;
+  }
+  const toNumber = normalizeIndianMobile(lead.phone);
+  if (!toNumber) {
+    await db.update(automationJobs).set({ status: "FAILED", lastError: "Lead phone number is not a valid Indian mobile number.", updatedAt: new Date() }).where(eq(automationJobs._id, job._id));
+    return;
+  }
+  const [consentBeforeDial] = await db.select({
+    contactConsent: buyerCrmLeads.contactConsent,
+    contactConsentAt: buyerCrmLeads.contactConsentAt,
+    consentBasis: buyerCrmLeads.consentBasis,
+  }).from(buyerCrmLeads).where(eq(buyerCrmLeads._id, lead._id)).limit(1);
+  if (!consentBeforeDial?.contactConsent || !consentBeforeDial.contactConsentAt || !consentBeforeDial.consentBasis?.trim()) {
+    await db.update(automationJobs).set({ status: "CANCELED", lastError: "Contact permission was withdrawn before the call started.", updatedAt: new Date() }).where(eq(automationJobs._id, job._id));
+    return;
+  }
+
+  const [call] = await db.insert(calls).values({
+    projectId: lead.projectId,
+    buyerCrmLeadId: lead._id,
+    employeeId: lead.assignedToId,
+    automationJobId: job._id,
+    provider: "bolna",
+    status: "INITIATED",
+    startedAt: new Date(),
+  }).returning({ _id: calls._id });
+  await db.update(buyerCrmLeads).set({ aiAttemptCount: sql`${buyerCrmLeads.aiAttemptCount} + 1`, updatedAt: new Date() }).where(eq(buyerCrmLeads._id, lead._id));
+
+  try {
+    const env = getEnv();
+    const userData = {
+      customer_name: escapeText(lead.fullName, 100) ?? "there",
+      project_name: escapeText(lead.projectId ? (await db.select({ name: projects.name }).from(projects).where(eq(projects._id, lead.projectId)).limit(1))[0]?.name : null, 160) ?? "Truvi Ventures",
+      preferred_location: escapeText(lead.preferredLocation, 160) ?? "not provided",
+      budget_range: escapeText(lead.budgetRange, 100) ?? "not provided",
+      property_type: escapeText(lead.propertyType, 80) ?? "not provided",
+      purchase_timeline: escapeText(lead.purchaseTimeline, 80) ?? "not provided",
+      purchase_purpose: escapeText(lead.purchasePurpose, 60) ?? "not provided",
+      requirement: escapeText(lead.requirement, 600) ?? "not provided",
+      callback_number: toNumber,
+    };
+    const payload: Record<string, unknown> = {
+      agent_id: env.voiceAi.bolnaAgentId,
+      recipient_phone_number: toNumber,
+      user_data: userData,
+    };
+    if (env.voiceAi.bolnaFromNumber) payload.from_phone_number = env.voiceAi.bolnaFromNumber;
+    const [latestConsent] = await db.select({
+      contactConsent: buyerCrmLeads.contactConsent,
+      contactConsentAt: buyerCrmLeads.contactConsentAt,
+      consentBasis: buyerCrmLeads.consentBasis,
+    }).from(buyerCrmLeads).where(eq(buyerCrmLeads._id, lead._id)).limit(1);
+    if (!latestConsent?.contactConsent || !latestConsent.contactConsentAt || !latestConsent.consentBasis?.trim()) {
+      throw new Error("Contact permission was withdrawn before call placement.");
+    }
+    const response = await bolnaRequest("/call", { method: "POST", body: JSON.stringify(payload) });
+    const executionId = typeof response.execution_id === "string" ? response.execution_id : typeof response.id === "string" ? response.id : null;
+    if (!executionId) throw new Error("The provider did not return a call execution ID.");
+
+    await db.update(calls).set({ providerCallId: executionId, status: "QUEUED", updatedAt: new Date() }).where(eq(calls._id, call._id));
+    await db.update(automationJobs).set({ status: "COMPLETED", lastError: null, updatedAt: new Date() }).where(eq(automationJobs._id, job._id));
+    await db.insert(buyerCrmActivities).values({
+      leadId: lead._id,
+      actorUserId: null,
+      type: "CALL",
+      content: "Truvi AI calling assistant queued a consented lead call. The result and transcript will appear here when the call is finished.",
+    });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Provider call request failed.";
+    const permissionWithdrawn = /permission was withdrawn/i.test(message);
+    await db.update(calls).set({ status: permissionWithdrawn ? "CANCELED" : "FAILED", endedAt: new Date(), updatedAt: new Date() }).where(eq(calls._id, call._id));
+    await db.update(automationJobs).set({
+      status: permissionWithdrawn ? "CANCELED" : "FAILED",
+      lastError: message.slice(0, 500),
+      updatedAt: new Date(),
+    }).where(eq(automationJobs._id, job._id));
+    console.warn("[call-automation] Could not start the queued AI call.");
+  }
+}
+
+async function claimDueJobs(): Promise<IAutomationJob[]> {
+  const db = getDb();
+  return db.transaction(async (tx) => {
+    const rows = await tx.select().from(automationJobs)
+      .where(and(eq(automationJobs.status, "PENDING"), lte(automationJobs.runAt, new Date())))
+      .orderBy(asc(automationJobs.runAt)).limit(5)
+      .for("update", { skipLocked: true });
+    if (!rows.length) return [];
+    const ids = rows.map((row) => row._id);
+    await tx.update(automationJobs).set({ status: "RUNNING", attemptCount: sql`${automationJobs.attemptCount} + 1`, updatedAt: new Date() })
+      .where(inArray(automationJobs._id, ids));
+    return rows.map((row) => ({ ...row, status: "RUNNING" as AutomationJobStatus, attemptCount: row.attemptCount + 1 }));
+  });
+}
+
+export async function processCallAutomationQueue(): Promise<void> {
+  if (schedulerRunning) return;
+  schedulerRunning = true;
+  try {
+    const db = getDb();
+    const settings = await getCallAutomationSettings();
+    const config = getCallAutomationConfigStatus();
+    const now = new Date();
+    await db.update(automationJobs).set({
+      status: "FAILED",
+      lastError: "Worker stopped before recording a provider call ID. Review and retry this lead manually to avoid a duplicate call.",
+      updatedAt: now,
+    }).where(and(eq(automationJobs.status, "RUNNING"), lte(automationJobs.updatedAt, new Date(now.getTime() - STALE_JOB_MS))));
+    if (!config.configured) return;
+    if (!settings.autoCallNewLeads) {
+      const manualJobCondition = sql`${automationJobs.payload} ->> 'manual' = 'true'`;
+      await db.update(automationJobs).set({ status: "CANCELED", lastError: "Automatic calling is disabled.", updatedAt: now })
+        .where(and(eq(automationJobs.status, "PENDING"), sql`NOT (${manualJobCondition})`));
+    }
+    const jobs = await claimDueJobs();
+    for (const job of jobs) {
+      await callBolna(job);
+    }
+  } catch (error) {
+    console.warn("[call-automation] Queue sweep failed.", error instanceof Error ? error.message : "");
+  } finally {
+    schedulerRunning = false;
+  }
+}
+
+export function startCallAutomationScheduler(): void {
+  if (schedulerStarted) return;
+  schedulerStarted = true;
+  const run = () => void processCallAutomationQueue();
+  setTimeout(run, 20_000).unref();
+  setInterval(run, 15_000).unref();
+}
+
+export async function getCallAutomationDashboard() {
+  const db = getDb();
+  const settings = await getCallAutomationSettings();
+  const config = getCallAutomationConfigStatus();
+  const [pending] = await db.select({ count: count() }).from(automationJobs).where(eq(automationJobs.status, "PENDING"));
+  const [failed] = await db.select({ count: count() }).from(automationJobs).where(eq(automationJobs.status, "FAILED"));
+  const followUpLeads = await db.select({
+    _id: buyerCrmLeads._id,
+    fullName: buyerCrmLeads.fullName,
+    status: buyerCrmLeads.status,
+    interestLevel: buyerCrmLeads.interestLevel,
+    followUpReason: buyerCrmLeads.followUpReason,
+    lastAiCallSummary: buyerCrmLeads.lastAiCallSummary,
+    nextFollowUpAt: buyerCrmLeads.nextFollowUpAt,
+    contactConsent: buyerCrmLeads.contactConsent,
+    contactConsentAt: buyerCrmLeads.contactConsentAt,
+    projectName: projects.name,
+    assignedToId: buyerCrmLeads.assignedToId,
+  }).from(buyerCrmLeads).leftJoin(projects, eq(projects._id, buyerCrmLeads.projectId))
+    .where(and(eq(buyerCrmLeads.followUpRequired, true), sql`${buyerCrmLeads.status} NOT IN ('CONVERTED','LOST')`))
+    .orderBy(asc(buyerCrmLeads.nextFollowUpAt), desc(buyerCrmLeads.interestLevel), desc(buyerCrmLeads.updatedAt)).limit(50);
+  return { settings, config, pendingJobs: Number(pending?.count ?? 0), failedJobs: Number(failed?.count ?? 0), followUpLeads };
+}
+
+function flattenValues(value: unknown, result: Record<string, unknown> = {}): Record<string, unknown> {
+  if (!value || typeof value !== "object") return result;
+  if (Array.isArray(value)) {
+    for (const child of value) flattenValues(child, result);
+    return result;
+  }
+  for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+    const normalizedKey = key.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
+    if (child === null || ["string", "number", "boolean"].includes(typeof child)) result[normalizedKey] = child;
+    else flattenValues(child, result);
+  }
+  return result;
+}
+
+function firstText(data: Record<string, unknown>, keys: string[], max = 500): string | null {
+  for (const key of keys) {
+    const value = data[key];
+    if (typeof value === "string" && value.trim()) return escapeText(value, max);
+    if (typeof value === "number" || typeof value === "boolean") return String(value);
+  }
+  return null;
+}
+
+function yes(value: unknown): boolean {
+  return value === true || value === 1 || (typeof value === "string" && /^(true|yes|1|interested|requested|hot|warm)$/i.test(value.trim()));
+}
+
+function normalizedInterest(data: Record<string, unknown>): InterestLevel {
+  const value = String(data.interest_level ?? data.lead_quality ?? "").toUpperCase().replace(/[ -]/g, "_");
+  if (["HOT", "WARM", "COLD", "NOT_INTERESTED"].includes(value)) return value as InterestLevel;
+  if (["WRONG_NUMBER", "DNC", "DO_NOT_CONTACT"].includes(String(data.call_outcome ?? "").toUpperCase().replace(/[ -]/g, "_"))) return "NOT_INTERESTED";
+  if (yes(data.is_interested) || yes(data.site_visit_requested) || yes(data.followup_requested)) return "HOT";
+  return "UNKNOWN";
+}
+
+function callStatusFromBolna(value: unknown): string | null {
+  const status = String(value ?? "").toLowerCase().replace(/_/g, "-");
+  if (["queued", "scheduled"].includes(status)) return "QUEUED";
+  if (["initiated", "created"].includes(status)) return "INITIATED";
+  if (status === "ringing") return "RINGING";
+  if (["in-progress", "in progress", "answered"].includes(status)) return "IN_PROGRESS";
+  if (status === "call-disconnected") return "CALL_DISCONNECTED";
+  if (status === "completed") return "COMPLETED";
+  if (["no-answer", "no answer", "voicemail"].includes(status)) return "NO_ANSWER";
+  if (status === "busy") return "BUSY";
+  if (["canceled", "cancelled"].includes(status)) return "CANCELED";
+  if (status === "stopped") return "STOPPED";
+  if (["failed", "error", "balance-low"].includes(status)) return "FAILED";
+  return null;
+}
+
+function safeBolnaRecordingUrl(raw: unknown): URL | null {
+  if (typeof raw !== "string" || raw.length > 4096) return null;
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase();
+    const trustedHost = host === "s3.amazonaws.com"
+      || host.endsWith(".s3.amazonaws.com")
+      || /^s3[.-][a-z0-9-]+\.amazonaws\.com$/.test(host)
+      || host === "api.bolna.ai"
+      || host.endsWith(".bolna.ai");
+    if (url.protocol !== "https:" || !trustedHost || url.username || url.password || url.port) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchBolnaRecording(rawUrl: string): Promise<{ bytes: Buffer; mimeType: string } | null> {
+  let current = safeBolnaRecordingUrl(rawUrl);
+  if (!current) return null;
+  for (let redirect = 0; redirect <= MAX_RECORDING_REDIRECTS; redirect += 1) {
+    const response = await fetch(current, { redirect: "manual", signal: AbortSignal.timeout(15_000) });
+    if ([301, 302, 303, 307, 308].includes(response.status)) {
+      const location = response.headers.get("location");
+      await response.body?.cancel().catch(() => {});
+      if (!location || redirect === MAX_RECORDING_REDIRECTS) return null;
+      current = safeBolnaRecordingUrl(new URL(location, current).toString());
+      if (!current) return null;
+      continue;
+    }
+    if (!response.ok || !response.body) return null;
+    const length = Number(response.headers.get("content-length"));
+    if (Number.isFinite(length) && length > MAX_RECORDING_BYTES) {
+      await response.body.cancel().catch(() => {});
+      return null;
+    }
+    const reader = response.body.getReader();
+    const chunks: Buffer[] = [];
+    let total = 0;
+    while (true) {
+      const next = await reader.read();
+      if (next.done) break;
+      total += next.value.byteLength;
+      if (total > MAX_RECORDING_BYTES) {
+        await reader.cancel().catch(() => {});
+        return null;
+      }
+      chunks.push(Buffer.from(next.value));
+    }
+    return { bytes: Buffer.concat(chunks, total), mimeType: response.headers.get("content-type") || "audio/mpeg" };
+  }
+  return null;
+}
+
+async function archiveRecording(callId: string, rawUrl: string | null): Promise<string | null> {
+  if (!rawUrl) return null;
+  try {
+    const result = await fetchBolnaRecording(rawUrl);
+    if (!result) return null;
+    const extension = /audio\/(wav|wave)/i.test(result.mimeType) ? ".wav" : /audio\/mp4/i.test(result.mimeType) ? ".m4a" : ".mp3";
+    const relative = path.join("call-recordings", `${callId}${extension}`);
+    const base = path.resolve(PRIVATE_UPLOAD_DIR);
+    const target = path.resolve(base, relative);
+    if (!target.startsWith(`${base}${path.sep}`)) return null;
+    await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
+    await fs.writeFile(target, result.bytes, { mode: 0o600 });
+    return relative.replace(/\\/g, "/");
+  } catch {
+    return null;
+  }
+}
+
+function getExecutionId(body: Record<string, any>): string | null {
+  const candidate = body.execution_id ?? body.executionId ?? body.id ?? body.execution?.id ?? body.execution?.execution_id;
+  return typeof candidate === "string" && candidate.length <= 160 ? candidate : null;
+}
+
+async function fetchExecution(executionId: string): Promise<Record<string, any> | null> {
+  try {
+    const response = await bolnaRequest(`/executions/${encodeURIComponent(executionId)}`, { method: "GET" });
+    return (response.execution && typeof response.execution === "object" ? response.execution : response) as Record<string, any>;
+  } catch {
+    return null;
+  }
+}
+
+async function autoAssignLead(lead: IBuyerCrmLead): Promise<{ id: string; name: string } | null> {
+  const db = getDb();
+  const [existing] = await db.select({ id: buyerCrmLeadAssignments.userId, name: users.name }).from(buyerCrmLeadAssignments)
+    .innerJoin(users, eq(users._id, buyerCrmLeadAssignments.userId))
+    .where(eq(buyerCrmLeadAssignments.leadId, lead._id)).limit(1);
+  if (existing) return { id: existing.id, name: existing.name };
+  if (lead.assignedToId) return null;
+  const candidates = await db.select({
+    id: employees.accountUserId,
+    name: users.name,
+    activeLeadCount: count(buyerCrmLeadAssignments._id),
+    createdAt: employees.createdAt,
+  }).from(employees)
+    .innerJoin(users, eq(users._id, employees.accountUserId))
+    .leftJoin(buyerCrmLeadAssignments, eq(buyerCrmLeadAssignments.userId, employees.accountUserId))
+    .where(and(eq(employees.status, "ACTIVE"), eq(users.disabled, false), eq(users.role, "EMPLOYEE")))
+    .groupBy(employees.accountUserId, users.name, employees.createdAt)
+    .orderBy(asc(count(buyerCrmLeadAssignments._id)), asc(employees.createdAt))
+    .limit(1);
+  const assignee = candidates[0];
+  if (!assignee?.id) return null;
+  const assigneeId = assignee.id;
+  await db.transaction(async (tx) => {
+    await tx.insert(buyerCrmLeadAssignments).values({ leadId: lead._id, userId: assigneeId }).onConflictDoNothing();
+    await tx.update(buyerCrmLeads).set({ assignedToId: assigneeId, updatedAt: new Date() }).where(eq(buyerCrmLeads._id, lead._id));
+  });
+  return { id: assigneeId, name: assignee.name };
+}
+
+async function updateInterestedLead(call: typeof calls.$inferSelect, execution: Record<string, any>, recordingPath: string | null): Promise<void> {
+  if (!call.buyerCrmLeadId) return;
+  const db = getDb();
+  const [lead] = await db.select().from(buyerCrmLeads).where(eq(buyerCrmLeads._id, call.buyerCrmLeadId)).limit(1);
+  if (!lead) return;
+  const sourceData = execution.extracted_data ?? execution.extractedData ?? execution.dispositions ?? {};
+  const flattened = flattenValues(sourceData);
+  const telephony = execution.telephony_data ?? execution.telephonyData ?? {};
+  const transcript = escapeText(execution.transcript, 50_000);
+  const summary = escapeText(execution.summary ?? execution.call_summary ?? flattened.call_summary, 3000);
+  const outcome = firstText(flattened, ["call_outcome", "outcome", "disposition"], 120)?.toUpperCase().replace(/[ -]/g, "_") ?? null;
+  const interest = normalizedInterest(flattened);
+  const interested = interest === "HOT" || interest === "WARM";
+  const siteVisitRequested = yes(flattened.site_visit_requested) || ["SITE_VISIT_BOOKED", "SITE_VISIT_REQUESTED"].includes(outcome ?? "");
+  const callbackRequested = yes(flattened.followup_requested) || yes(flattened.callback_requested) || outcome === "CALLBACK_REQUESTED";
+  const followUpRequired = interested || siteVisitRequested || callbackRequested;
+  const answers = flattenValues(flattened.buyer_answers ?? flattened.answers ?? sourceData);
+  const budget = firstText(answers, ["budget", "budget_range", "budgetrange"], 120);
+  const location = firstText(answers, ["preferred_location", "preferredlocation", "locality", "location"], 160);
+  const propertyType = firstText(answers, ["property_type", "propertytype", "property_type_bhk", "plot_bhk"], 100);
+  const timeline = firstText(answers, ["timeline", "purchase_timeline", "purchasetimeline"], 100);
+  const reason = summary ?? (siteVisitRequested ? "Buyer asked to arrange a site visit." : callbackRequested ? "Buyer requested a callback." : followUpRequired ? "AI call marked this buyer as interested." : null);
+  const extractedDate = firstText(flattened, ["followup_requested_at", "preferred_visit_date", "callback_at", "callback_time"], 100);
+  const parsedDate = extractedDate ? new Date(extractedDate) : null;
+  const nextFollowUpAt = followUpRequired
+    ? (parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : nextAllowedCallAt(new Date(), 30 * 60_000))
+    : null;
+  const explicitNotInterested = interest === "NOT_INTERESTED" || ["WRONG_NUMBER", "DO_NOT_CONTACT", "DNC"].includes(outcome ?? "");
+  const update: Partial<typeof buyerCrmLeads.$inferInsert> = {
+    interestLevel: interest,
+    followUpRequired,
+    followUpReason: followUpRequired ? reason : explicitNotInterested ? "Buyer declined further property follow-up." : lead.followUpReason,
+    lastAiCallSummary: summary,
+    lastCallOutcome: outcome,
+    updatedAt: new Date(),
+  };
+  if (followUpRequired) update.nextFollowUpAt = nextFollowUpAt;
+  if (budget) update.budgetRange = budget;
+  if (location) update.preferredLocation = location;
+  if (propertyType) update.propertyType = propertyType;
+  if (timeline) update.purchaseTimeline = timeline;
+  if (followUpRequired && ["NEW", "CONTACTED"].includes(lead.status)) update.status = "QUALIFIED";
+  if (explicitNotInterested) {
+    update.followUpRequired = false;
+    update.nextFollowUpAt = null;
+    update.contactConsent = false;
+    update.contactConsentAt = null;
+    if (["NEW", "CONTACTED"].includes(lead.status)) update.status = "LOST";
+    await cancelPendingLeadCalls(lead._id);
+  }
+
+  await db.update(calls).set({
+    transcript,
+    aiSummary: summary,
+    extractedData: sourceData && typeof sourceData === "object" ? sourceData : null,
+    recordingStoragePath: recordingPath,
+    durationSec: Number(execution.conversation_duration ?? execution.conversationDuration ?? telephony.duration ?? call.durationSec) || call.durationSec,
+    recordingUrl: typeof (telephony.recording_url ?? telephony.recordingUrl ?? execution.recording_url ?? execution.recordingUrl) === "string"
+      ? (telephony.recording_url ?? telephony.recordingUrl ?? execution.recording_url ?? execution.recordingUrl)
+      : call.recordingUrl,
+    updatedAt: new Date(),
+  }).where(eq(calls._id, call._id));
+  await db.update(buyerCrmLeads).set(update).where(eq(buyerCrmLeads._id, lead._id));
+  const note = ["AI call completed", outcome ? `Outcome: ${outcome}` : null, summary ? `Summary: ${summary}` : null].filter(Boolean).join(" · ");
+  if (call.status !== "COMPLETED" || lead.lastAiCallSummary !== summary) {
+    await db.insert(buyerCrmActivities).values({ leadId: lead._id, actorUserId: null, type: "CALL", content: note.slice(0, 4000) });
+  }
+
+  if (followUpRequired) {
+    const assignee = await autoAssignLead(lead);
+    const recipients = assignee ? [assignee.id] : lead.assignedToId ? [lead.assignedToId] : [];
+    if (recipients.length) {
+      await createNotifications(recipients, {
+        type: "general",
+        title: interest === "HOT" || siteVisitRequested ? "Priority buyer follow-up" : "Buyer follow-up requested",
+        message: `${lead.fullName}${lead.projectId ? " is interested in this project." : " requested a sales follow-up."}${summary ? ` ${summary.slice(0, 220)}` : ""}`,
+        data: { href: "/employee/dashboard?tab=buyer_leads", leadId: lead._id, callId: call._id },
+        priority: interest === "HOT" || siteVisitRequested ? "high" : "normal",
+        dedupeKey: `ai-follow-up:${call._id}`,
+      }).catch(() => []);
+    }
+  }
+}
+
+async function scheduleMissedCallRetry(call: typeof calls.$inferSelect): Promise<void> {
+  if (!call.automationJobId) return;
+  const db = getDb();
+  const [job] = await db.select().from(automationJobs).where(eq(automationJobs._id, call.automationJobId)).limit(1);
+  if (!job) return;
+  const settings = await getCallAutomationSettings();
+  if (job.attemptCount < job.maxAttempts && (job.payload?.manual === true || settings.autoCallNewLeads)) {
+    await db.update(automationJobs).set({
+      status: "PENDING",
+      runAt: nextAllowedCallAt(new Date(), RETRY_DELAY_MS, settings.workingStart, settings.workingEnd),
+      lastError: "The buyer did not answer. One retry has been scheduled within calling hours.",
+      updatedAt: new Date(),
+    }).where(eq(automationJobs._id, job._id));
+    return;
+  }
+  await db.update(automationJobs).set({ status: "FAILED", lastError: "Call was unanswered and the retry limit was reached.", updatedAt: new Date() }).where(eq(automationJobs._id, job._id));
+}
+
+/** Apply a token-authenticated Bolna event. The execution API is the source of final transcript data. */
+export async function applyBolnaWebhook(body: Record<string, any>): Promise<void> {
+  const executionId = getExecutionId(body);
+  if (!executionId) return;
+  const db = getDb();
+  const [call] = await db.select().from(calls).where(and(eq(calls.provider, "bolna"), eq(calls.providerCallId, executionId))).limit(1);
+  if (!call) return;
+  const nested = body.execution && typeof body.execution === "object" ? body.execution : body;
+  let status = callStatusFromBolna(nested.status ?? body.status ?? body.event ?? body.type);
+  let execution = nested as Record<string, any>;
+  if (!status || status === "COMPLETED" || status === "CALL_DISCONNECTED") {
+    const finalized = await fetchExecution(executionId);
+    if (finalized) {
+      execution = finalized;
+      status = callStatusFromBolna(finalized.status) ?? status;
+    }
+  }
+  if (!status) return;
+  await db.update(calls).set({
+    status: status as any,
+    startedAt: call.startedAt ?? (status === "IN_PROGRESS" ? new Date() : null),
+    endedAt: ["COMPLETED", "NO_ANSWER", "BUSY", "FAILED", "CANCELED", "STOPPED"].includes(status) ? new Date() : call.endedAt,
+    updatedAt: new Date(),
+  }).where(eq(calls._id, call._id));
+  if (status === "COMPLETED") {
+    const telephony = execution.telephony_data ?? execution.telephonyData ?? {};
+    const recordingUrl = telephony.recording_url ?? telephony.recordingUrl ?? execution.recording_url ?? execution.recordingUrl ?? null;
+    const localPath = await archiveRecording(call._id, typeof recordingUrl === "string" ? recordingUrl : null);
+    await updateInterestedLead({ ...call, status: "COMPLETED", recordingUrl: recordingUrl ?? call.recordingUrl } as typeof calls.$inferSelect, execution, localPath);
+  } else if (status === "NO_ANSWER" || status === "BUSY") {
+    await scheduleMissedCallRetry(call);
+  } else if (["FAILED", "CANCELED", "STOPPED"].includes(status) && call.automationJobId) {
+    await db.update(automationJobs).set({ status: "FAILED", lastError: `Provider call ended with ${status.toLowerCase()}.`, updatedAt: new Date() })
+      .where(eq(automationJobs._id, call.automationJobId));
+  }
+}
+
+export async function getPrivateRecording(relativePath: string | null): Promise<{ path: string; mimeType: string } | null> {
+  if (!relativePath || relativePath.length > 500) return null;
+  const base = path.resolve(PRIVATE_UPLOAD_DIR);
+  const target = path.resolve(base, relativePath);
+  if (!target.startsWith(`${base}${path.sep}`) || !relativePath.replace(/\\/g, "/").startsWith("call-recordings/")) return null;
+  try {
+    const stat = await fs.stat(target);
+    if (!stat.isFile() || stat.size > MAX_RECORDING_BYTES) return null;
+    const ext = path.extname(target).toLowerCase();
+    const mimeType = ext === ".wav" ? "audio/wav" : ext === ".m4a" ? "audio/mp4" : "audio/mpeg";
+    return { path: target, mimeType };
+  } catch {
+    return null;
+  }
+}
+
+export async function getBolnaRecordingBody(rawUrl: string): Promise<{ bytes: Buffer; mimeType: string } | null> {
+  return fetchBolnaRecording(rawUrl);
+}
+
+export function isTerminalBolnaStatus(value: unknown): boolean {
+  return TERMINAL_BOLNA_STATUSES.has(String(value ?? "").toLowerCase().replace(/_/g, "-"));
+}

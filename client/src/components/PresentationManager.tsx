@@ -365,7 +365,7 @@ export default function PresentationManager({ project, onProjectUpdated }: Props
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-medium">Presentation & Technical Information</h2>
         <Link
-          to={`/inventory/${project._id}/presentation`}
+          to={`/projects/${project._id}/presentation`}
           className="inline-flex items-center gap-1.5 text-sm text-blue-400 hover:underline"
         >
           Preview public presentation <ExternalLink size={13} />

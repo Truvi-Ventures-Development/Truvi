@@ -27,6 +27,14 @@ export function getEnv() {
     razorpayKeyId: process.env.RAZORPAY_KEY_ID || "",
     razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET || "",
     razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || "",
+    // Autonomous lead calling uses a configured Bolna agent. The account may
+    // use a Plivo number connected inside Bolna; the app never needs to expose
+    // those provider credentials to the browser.
+    voiceAi: {
+      bolnaApiKey: process.env.BOLNA_API_KEY?.trim() || "",
+      bolnaAgentId: process.env.BOLNA_AGENT_ID?.trim() || "",
+      bolnaFromNumber: process.env.BOLNA_FROM_NUMBER?.trim() || "",
+    },
     // Pooled/project investment offers and capital collection stay disabled
     // until Indian securities-law classification, offer documents, custody and
     // payment flows are approved by external counsel and the board.

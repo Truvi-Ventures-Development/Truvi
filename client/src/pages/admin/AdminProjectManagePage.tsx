@@ -55,7 +55,7 @@ export default function AdminProjectManagePage() {
           </p>
         </div>
         <Link
-          to={`/inventory/${project._id}/presentation`}
+          to={`/projects/${project._id}/presentation`}
           className="inline-flex items-center gap-1.5 rounded-full border border-white/15 px-4 py-2 text-sm text-blue-300 hover:border-blue-500/50 hover:text-blue-200"
         >
           Preview public page <ExternalLink size={13} />
