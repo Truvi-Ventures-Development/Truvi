@@ -1,5 +1,4 @@
 import { motion } from "framer-motion";
-import { Check, ShieldCheck } from "lucide-react";
 
 /**
  * Premium animated backdrop shared by every auth screen. Additive — it layers
@@ -56,28 +55,24 @@ export function AuthShowcaseLayout({ children }: { children: React.ReactNode }) 
         />
         <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-br from-[#07101f]/45 via-[#07101f]/25 to-[#05070c]/90" />
         <div aria-hidden="true" className="absolute inset-x-0 bottom-0 h-3/4 bg-gradient-to-t from-[#05070c]/95 via-[#05070c]/45 to-transparent" />
-        <div className="relative z-10 flex w-full flex-col justify-between gap-3 p-4 sm:p-5 lg:p-6">
+        <div className="relative z-10 flex w-full flex-col justify-start p-4 sm:p-5 lg:p-6">
           <div className="flex items-center gap-2.5">
             <img src="/brand/icon-white.png" alt="" aria-hidden="true" className="size-9 object-contain" />
             <span className="text-xs font-bold tracking-[0.14em] text-white">TRUVI VENTURES</span>
           </div>
-          <div className="max-w-lg">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.24em] text-sky-300">Property intelligence, made clear</p>
-            <h2 className="mt-2 font-display text-xl font-semibold leading-tight tracking-tight text-white sm:text-2xl lg:text-[1.85rem]">
-              Make your next property move with confidence.
-            </h2>
-            <p className="mt-2 max-w-md text-[11px] leading-relaxed text-white/70 sm:text-xs">
-              Explore project details, understand the signals, and keep every step of your property journey in one place.
-            </p>
-            <div className="mt-2 flex flex-wrap gap-1.5 text-[10px] text-white/85">
-              <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#07101f]/45 px-2 py-1 backdrop-blur-sm"><ShieldCheck size={12} className="text-sky-300" /> Verified details</span>
-              <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-[#07101f]/45 px-2 py-1 backdrop-blur-sm"><Check size={12} className="text-sky-300" /> Clear buyer journey</span>
-            </div>
-          </div>
         </div>
       </aside>
-      <div className="auth-card-surface flex min-w-0 items-center justify-center border-t border-white/10 p-3 sm:p-4 lg:border-l lg:border-t-0 lg:p-4">
-        {children}
+      <div className="relative isolate flex min-w-0 items-center justify-center overflow-hidden border-t border-white/10 bg-[#080b12] lg:border-l lg:border-t-0">
+        <img
+          src="/images/truvi-luxury-dark-bg.jpg"
+          alt=""
+          aria-hidden="true"
+          className="absolute inset-0 size-full object-cover object-right opacity-45"
+        />
+        <div aria-hidden="true" className="absolute inset-0 bg-gradient-to-br from-[#07101f]/75 via-[#080b12]/80 to-[#05070c]/85" />
+        <div className="auth-card-surface relative z-10 flex min-h-full w-full min-w-0 items-center justify-center bg-[#0a0d14]/40 p-3 backdrop-blur-[1px] sm:p-4 lg:p-4">
+          {children}
+        </div>
       </div>
     </div>
   );
