@@ -13,6 +13,7 @@ import { UpsellModal } from "@/components/UpsellModal";
 import UserMenu from "@/components/UserMenu";
 import { useEntitlement, TIER_LABELS } from "@/lib/entitlements";
 import { formatINR, nameOf } from "@/lib/utils";
+import { listedCompanyName } from "@/lib/projectCompany";
 import { useSocketEvent } from "@/lib/socket";
 import { useAuthStore } from "@/store/authStore";
 import { toast } from "sonner";
@@ -303,7 +304,7 @@ export default function CPDashboardPage({ title = "CP Dashboard" }: { title?: st
                   <p className="font-medium">{p.name}</p>
                   {p.listingTier === "FEATURED" && <Badge variant="featured">Featured</Badge>}
                 </div>
-                <p className="mt-1 text-sm text-muted-foreground">{p.location}, {p.city} · {nameOf(p.developerId)}</p>
+                <p className="mt-1 text-sm text-muted-foreground">{p.location}, {p.city} · {listedCompanyName(p.developerId) || "Company not listed"}</p>
                 <p className="mt-2 text-xs text-muted-foreground">{available.length} units available · Commission {p.commissionPercent}%</p>
 
                 <div className="mt-3">
