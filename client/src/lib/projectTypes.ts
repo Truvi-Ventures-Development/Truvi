@@ -7,7 +7,7 @@ import type { ProjectType } from "@/types";
  * `group` is the column/heat-map label; `unit` is what one sellable row is called.
  */
 export interface ProjectTypeMeta {
-  value: Exclude<ProjectType, "RESIDENTIAL" | "MIXED_USE">;
+  value: ProjectType;
   label: string;
   emoji: string;
   group: string;
@@ -22,6 +22,11 @@ export const PROJECT_TYPE_OPTIONS: ProjectTypeMeta[] = [
   { value: "INDUSTRIAL", label: "Industrial",         emoji: "🏭", group: "Block", unit: "Unit" },
   { value: "LAND",       label: "Land",               emoji: "🌾", group: "Zone",  unit: "Parcel" },
   { value: "MIXED",      label: "Mixed Project",      emoji: "✅", group: "Block", unit: "Unit" },
+  { value: "RESIDENTIAL", label: "Residential", emoji: "🏘️", group: "Block", unit: "Home" },
+  { value: "INSTITUTIONAL", label: "Institutional", emoji: "🏫", group: "Block", unit: "Space" },
+  { value: "HOSPITALITY", label: "Hospitality", emoji: "🏨", group: "Block", unit: "Room" },
+  { value: "MIXED_USE", label: "Mixed-use Development", emoji: "🏙️", group: "Block", unit: "Space" },
+  { value: "REDEVELOPMENT", label: "Redevelopment", emoji: "🏗️", group: "Block", unit: "Unit" },
 ];
 
 // Legacy values still stored on older projects → map to the closest terms so

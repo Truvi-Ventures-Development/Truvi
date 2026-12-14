@@ -25,6 +25,37 @@ import ProjectSubmitBanner from "@/components/ProjectSubmitBanner";
 import ProjectAvailabilityControl from "@/components/ProjectAvailabilityControl";
 import type { Project, Unit, Lead } from "@/types";
 
+interface PropertyField {
+  key: string;
+  label: string;
+  scope: "PROJECT" | "UNIT";
+  type: "text" | "textarea" | "number" | "boolean" | "date" | "select";
+  unit?: string;
+  options?: string[];
+}
+interface PropertyCatalogue {
+  categories: Array<{ id: string; label: string; projectType: string; subcategories: Array<{ id: string; minUnitPhotos: number; fields: PropertyField[] }> }>;
+  sharedFields: PropertyField[];
+}
+
+function UnitAttributeFields({ fields, value, onChange }: {
+  fields: PropertyField[];
+  value: Record<string, unknown>;
+  onChange: (key: string, nextValue: unknown) => void;
+}) {
+  if (!fields.length) return null;
+  return <div className="grid gap-3 border-t border-white/10 pt-3 sm:grid-cols-2">
+    {fields.map((field) => <label key={field.key} className="space-y-1 text-xs text-muted-foreground">
+      <span>{field.label}{field.unit ? ` (${field.unit})` : ""}</span>
+      {field.type === "boolean" ? <span className="flex h-9 items-center gap-2 rounded-lg border border-white/10 px-2 text-foreground">
+        <input type="checkbox" checked={value[field.key] === true} onChange={(event) => onChange(field.key, event.target.checked)} /> Yes
+      </span> : field.type === "select" ? <select value={String(value[field.key] ?? "")} onChange={(event) => onChange(field.key, event.target.value || undefined)} className="h-9 w-full rounded-lg border border-white/15 bg-card px-2 text-foreground">
+        <option value="">Select</option>{(field.options ?? []).map((option) => <option key={option}>{option}</option>)}
+      </select> : field.type === "textarea" ? <textarea value={String(value[field.key] ?? "")} onChange={(event) => onChange(field.key, event.target.value || undefined)} className="min-h-16 w-full rounded-lg border border-white/15 bg-card px-2 py-1 text-foreground" /> : <Input type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"} min={field.type === "number" ? "0" : undefined} value={String(value[field.key] ?? "")} onChange={(event) => onChange(field.key, field.type === "number" ? (event.target.value ? Number(event.target.value) : undefined) : event.target.value || undefined)} className="h-9 border-white/15 bg-card text-white" />}
+    </label>)}
+  </div>;
+}
+
 const STATUS_VARIANT: Record<string, "success" | "warning" | "info" | "danger"> = {
   AVAILABLE: "success",
   LOCKED: "warning",
@@ -43,7 +74,10 @@ export default function ProjectDetailPage() {
   const [leads, setLeads] = useState<Lead[]>([]);
   const [buyerCrmLeadCount, setBuyerCrmLeadCount] = useState(0);
   const [showAddUnit, setShowAddUnit] = useState(false);
-  const [unitForm, setUnitForm] = useState({ unitNumber: "", type: "", areaSqft: "", plotSize: "", price: "" });
+  const [unitForm, setUnitForm] = useState({ unitNumber: "", type: "", areaSqft: "", plotSize: "", price: "", propertyDetails: {} as Record<string, unknown> });
+  const [catalogue, setCatalogue] = useState<PropertyCatalogue | null>(null);
+  const [projectDetails, setProjectDetails] = useState<Record<string, unknown>>({});
+  const [savingProjectDetails, setSavingProjectDetails] = useState(false);
   const [uploading, setUploading] = useState(false);
 
   async function load() {
@@ -53,6 +87,7 @@ export default function ProjectDetailPage() {
       api.get("/projects/lead-summary").catch(() => ({ data: { projects: [] } })),
     ]);
     setProject(projectRes.data.project);
+    setProjectDetails(projectRes.data.project.propertyDetails ?? {});
     setUnits(projectRes.data.units);
     setLeads(leadsRes.data.leads);
     const summary = (leadSummaryRes.data.projects ?? []).find((item: { projectId: string }) => item.projectId === id);
@@ -63,6 +98,10 @@ export default function ProjectDetailPage() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  useEffect(() => {
+    api.get("/projects/property-catalog").then(({ data }) => setCatalogue(data)).catch(() => {});
+  }, []);
 
   // When arriving from the "Edit" button (…/projects/:id#edit-project), scroll
   // the details editor into view once, after the project has loaded.
@@ -93,9 +132,10 @@ export default function ProjectDetailPage() {
         areaSqft: Number(unitForm.areaSqft),
         plotSize: unitForm.plotSize.trim() || undefined,
         price: Number(unitForm.price),
+        propertyDetails: unitForm.propertyDetails,
       });
       toast.success("Unit added");
-      setUnitForm({ unitNumber: "", type: "", areaSqft: "", plotSize: "", price: "" });
+      setUnitForm({ unitNumber: "", type: "", areaSqft: "", plotSize: "", price: "", propertyDetails: {} });
       setShowAddUnit(false);
       load();
     } catch (err: any) {
@@ -104,12 +144,14 @@ export default function ProjectDetailPage() {
   }
 
   const [editingUnitId, setEditingUnitId] = useState<string | null>(null);
-  const [unitEdit, setUnitEdit] = useState({ unitNumber: "", type: "", areaSqft: "", plotSize: "", price: "" });
+  const [unitEdit, setUnitEdit] = useState({ unitNumber: "", type: "", areaSqft: "", plotSize: "", price: "", propertyDetails: {} as Record<string, unknown> });
   const [savingUnit, setSavingUnit] = useState(false);
+  const [uploadingUnitPhotos, setUploadingUnitPhotos] = useState(false);
+  const [unitPhotoSource, setUnitPhotoSource] = useState<"ACTUAL" | "SAMPLE">("ACTUAL");
 
   function startEditUnit(u: Unit) {
     setEditingUnitId(u._id);
-    setUnitEdit({ unitNumber: u.unitNumber, type: u.type, areaSqft: String(u.areaSqft), plotSize: u.plotSize ?? "", price: String(u.price) });
+    setUnitEdit({ unitNumber: u.unitNumber, type: u.type, areaSqft: String(u.areaSqft), plotSize: u.plotSize ?? "", price: String(u.price), propertyDetails: u.propertyDetails ?? {} });
   }
 
   async function saveUnitEdit(u: Unit) {
@@ -127,6 +169,7 @@ export default function ProjectDetailPage() {
         areaSqft: areaNum,
         plotSize: unitEdit.plotSize.trim() || null,
         price: priceNum,
+        propertyDetails: unitEdit.propertyDetails,
       });
       setUnits((prev) => prev.map((x) => (x._id === u._id ? res.data.unit : x)));
       setEditingUnitId(null);
@@ -135,6 +178,51 @@ export default function ProjectDetailPage() {
       toast.error(err?.response?.data?.error || "Failed to update unit");
     } finally {
       setSavingUnit(false);
+    }
+  }
+
+  async function uploadUnitPhotos(unit: Unit, files: FileList | null) {
+    const selected = Array.from(files ?? []);
+    if (!selected.length || uploadingUnitPhotos) return;
+    const invalid = selected.filter((file) => !/^image\//.test(file.type) || file.size > 50 * 1024 * 1024);
+    if (invalid.length) {
+      toast.error("Choose image files up to 50 MB each.");
+      return;
+    }
+    setUploadingUnitPhotos(true);
+    let uploaded = 0;
+    try {
+      for (const file of selected) {
+        const form = new FormData();
+        form.append("file", file);
+        form.append("category", "GALLERY_IMAGE");
+        form.append("title", `${unit.unitNumber} — ${file.name.replace(/\.[^.]+$/, "")}`);
+        form.append("unitId", unit._id);
+        form.append("mediaSource", unitPhotoSource);
+        await api.post(`/presentation/${project?._id}/assets`, form, { headers: { "Content-Type": "multipart/form-data" } });
+        uploaded += 1;
+      }
+      toast.success(`${uploaded} unit ${uploaded === 1 ? "photo" : "photos"} uploaded`);
+      await load();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || `Uploaded ${uploaded} of ${selected.length} photos.`);
+      await load();
+    } finally {
+      setUploadingUnitPhotos(false);
+    }
+  }
+
+  async function saveProjectDetails() {
+    if (!project) return;
+    setSavingProjectDetails(true);
+    try {
+      const res = await api.patch(`/projects/${project._id}`, { propertyDetails: projectDetails });
+      setProject((current) => current ? { ...current, ...res.data.project, propertyDetails: res.data.project.propertyDetails ?? projectDetails } : current);
+      toast.success("Project facts saved");
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || "Could not save project facts");
+    } finally {
+      setSavingProjectDetails(false);
     }
   }
 
@@ -209,6 +297,27 @@ export default function ProjectDetailPage() {
   }
 
   if (!project) return <div className="min-h-screen p-10 text-white">Loading…</div>;
+
+  const category = catalogue?.categories.find((item) => item.id === project.projectType)
+    ?? catalogue?.categories.find((item) => item.projectType === project.projectType)
+    ?? (["APARTMENT", "VILLA", "PLOTTED"].includes(project.projectType ?? "")
+      ? catalogue?.categories.find((item) => item.id === "RESIDENTIAL") : undefined);
+  const subcategoryId = project.subcategory ?? (project.projectType === "APARTMENT" ? "APARTMENTS" : project.projectType === "VILLA" ? "VILLAS" : project.projectType === "PLOTTED" ? "RESIDENTIAL_PLOTS" : undefined);
+  const unitSubcategory = category?.subcategories.find((item) => item.id === subcategoryId);
+  const unitFields = unitSubcategory?.fields.filter((field) => field.scope === "UNIT") ?? [];
+  const projectFields = [...(catalogue?.sharedFields ?? []), ...(unitSubcategory?.fields ?? [])]
+    .filter((field, index, fields) => field.scope === "PROJECT" && field.key !== "amenities" && fields.findIndex((other) => other.key === field.key) === index);
+  const unitPhotoMinimum = unitSubcategory?.minUnitPhotos ?? 3;
+  function updateUnitDetails(target: "add" | "edit", key: string, value: unknown) {
+    const update = <T extends { propertyDetails: Record<string, unknown> }>(current: T): T => {
+      const propertyDetails = { ...current.propertyDetails };
+      if (value === undefined || value === "") delete propertyDetails[key];
+      else propertyDetails[key] = value;
+      return { ...current, propertyDetails };
+    };
+    if (target === "add") setUnitForm(update);
+    else setUnitEdit(update);
+  }
 
   const trustScore = project.trustScore ?? null;
   const legalRisk = project.legalRiskLevel ?? null;
@@ -287,6 +396,26 @@ export default function ProjectDetailPage() {
 
         <ProjectProgressEditor project={project} onUpdated={setProject} />
       </div>
+
+      {projectFields.length > 0 && <section className="mt-8 rounded-xl border border-white/10 glass p-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-medium">Property facts · {subcategoryId?.replaceAll("_", " ") ?? category?.label}</h2>
+            <p className="mt-1 text-xs text-muted-foreground">Category-specific facts for this project. Public visibility follows each field’s account tier.</p>
+          </div>
+          <Button size="sm" onClick={saveProjectDetails} disabled={savingProjectDetails}>{savingProjectDetails ? "Saving…" : "Save property facts"}</Button>
+        </div>
+        <div className="mt-3">
+          <UnitAttributeFields fields={projectFields} value={projectDetails} onChange={(key, value) => {
+            setProjectDetails((current) => {
+              const next = { ...current };
+              if (value === undefined || value === "") delete next[key];
+              else next[key] = value;
+              return next;
+            });
+          }} />
+        </div>
+      </section>}
 
       <section className="mt-8">
         <h2 className="text-lg font-medium">Brochure / price list</h2>
@@ -384,6 +513,10 @@ export default function ProjectDetailPage() {
               <Button type="submit" size="sm">Add</Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => setShowAddUnit(false)}>Cancel</Button>
             </div>
+            {unitFields.length > 0 && <div className="col-span-2 rounded-lg border border-white/10 bg-background/20 p-3 sm:col-span-6">
+              <p className="mb-2 text-xs font-medium text-white">{subcategoryId?.replaceAll("_", " ")} unit details</p>
+              <UnitAttributeFields fields={unitFields} value={unitForm.propertyDetails} onChange={(key, value) => updateUnitDetails("add", key, value)} />
+            </div>}
           </form>
         )}
       </section>
@@ -465,6 +598,44 @@ export default function ProjectDetailPage() {
             </tbody>
           </table>
         </div>
+        {editingUnitId && <div className="mt-3 rounded-lg border border-white/10 glass p-4">
+          <h3 className="text-sm font-medium text-white">{unitFields.length ? `Subtype details for ${unitEdit.unitNumber}` : `Unit photos for ${unitEdit.unitNumber}`}</h3>
+          {unitFields.length > 0 && <>
+            <UnitAttributeFields fields={unitFields} value={unitEdit.propertyDetails} onChange={(key, value) => updateUnitDetails("edit", key, value)} />
+            <p className="mt-2 text-[11px] text-muted-foreground">Save this unit in its inventory row above to keep these details.</p>
+          </>}
+          {(() => {
+            const selectedUnit = units.find((unit) => unit._id === editingUnitId);
+            if (!selectedUnit) return null;
+            return <div className="mt-4 border-t border-white/10 pt-3">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <p className="text-xs font-medium text-white">Unit photos <span className="text-muted-foreground">({selectedUnit.assets?.length ?? 0})</span></p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">Add genuine photos for this individual unit. Recommended: {unitPhotoMinimum}+ photos; maximum 30, 50 MB each.</p>
+                </div>
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="space-y-1 text-[11px] text-muted-foreground">Photo source
+                    <select value={unitPhotoSource} onChange={(event) => setUnitPhotoSource(event.target.value as "ACTUAL" | "SAMPLE")} className="mt-1 block h-9 rounded-lg border border-white/15 bg-card px-2 text-xs text-white">
+                      <option value="ACTUAL">Actual</option><option value="SAMPLE">Sample / render</option>
+                    </select>
+                  </label>
+                  <label className="inline-flex cursor-pointer items-center rounded-lg border border-white/15 px-3 py-2 text-xs text-sky-300 hover:bg-white/5">
+                    {uploadingUnitPhotos ? "Uploading…" : "Upload unit photos"}
+                    <input type="file" accept="image/*" multiple disabled={uploadingUnitPhotos} className="sr-only" onChange={(event) => {
+                      void uploadUnitPhotos(selectedUnit, event.currentTarget.files);
+                      event.currentTarget.value = "";
+                    }} />
+                  </label>
+                </div>
+              </div>
+              {!!selectedUnit.assets?.length && <div className="mt-3 flex flex-wrap gap-2">
+                {selectedUnit.assets.map((asset) => <a key={asset._id} href={asset.fileUrl} target="_blank" rel="noreferrer" title={asset.title} className="overflow-hidden rounded-md border border-white/10">
+                  <img src={asset.fileUrl} alt={asset.title} className="h-14 w-20 object-cover" loading="lazy" />
+                </a>)}
+              </div>}
+            </div>;
+          })()}
+        </div>}
       </section>
 
       {/* Leads: aggregate counts only — individual buyer names/numbers are not exposed here. */}

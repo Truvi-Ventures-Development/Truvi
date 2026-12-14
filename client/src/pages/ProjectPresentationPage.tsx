@@ -41,6 +41,19 @@ interface PresentationUnit {
   areaSqft: number;
   price: number;
   status: "AVAILABLE" | "LOCKED" | "RESERVED" | "SOLD";
+  propertyDetails?: Record<string, unknown>;
+  assets?: ProjectAsset[];
+}
+
+function propertyLabel(key: string): string {
+  return key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/^./, (letter) => letter.toUpperCase());
+}
+
+function propertyValue(value: unknown): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  if (typeof value === "object") return null;
+  return String(value);
 }
 interface UnitSummary {
   total: number;
@@ -216,6 +229,9 @@ function HeroCarousel({ images, onOpen }: { images: ProjectAsset[]; onOpen: (img
                   <img src={img.fileUrl} alt={img.title} decoding="async" className="relative h-full w-full object-contain" />
                 </>
               )}
+              {img.mediaSource && img.mediaSource !== "UNSPECIFIED" && <span className="absolute left-3 top-3 rounded-full bg-black/70 px-2.5 py-1 text-[10px] font-medium text-white/90">
+                {img.mediaSource === "SAMPLE" ? "Illustrative / sample visual" : "Actual property media"}
+              </span>}
               <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/40 to-transparent" />
             </button>
           );
@@ -327,6 +343,10 @@ export default function ProjectPresentationPage() {
   const priceFrom = project.minPrice ?? (knownPrices.length ? Math.min(...knownPrices) : null);
   const totalUnits = unitSummary?.total ?? project.totalUnits ?? project.plotCount ?? units.length;
   const availableUnits = project.availabilityStatus === "SOLD_OUT" ? 0 : unitSummary?.available ?? project.availableUnits;
+  const propertyDetails = project.propertyDetails ?? {};
+  const projectFacts = Object.entries(propertyDetails).filter(([key, value]) => key !== "amenities" && propertyValue(value) !== null);
+  const amenityDetails = propertyDetails.amenities && typeof propertyDetails.amenities === "object"
+    ? Object.entries(propertyDetails.amenities as Record<string, { status?: string; monthlyCharge?: number }>) : [];
   const projectSections = [
     { id: "overview", label: "Overview" },
     { id: "location", label: "Location" },
@@ -349,6 +369,9 @@ export default function ProjectPresentationPage() {
           title="Click to view & zoom"
         >
           <img src={asset.fileUrl} alt={asset.title} loading="lazy" className="aspect-[4/3] w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+          {asset.mediaSource && asset.mediaSource !== "UNSPECIFIED" && <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-1 text-[9px] font-medium text-white/90">
+            {asset.mediaSource === "SAMPLE" ? "Sample visual" : "Actual property photo"}
+          </span>}
           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 to-transparent p-3 pt-8">
             <p className="text-xs font-medium text-white truncate">{asset.title}</p>
             <p className="text-[10px] text-white/60">{categoryLabel(asset.category)}</p>
@@ -367,7 +390,7 @@ export default function ProjectPresentationPage() {
           </video>
           <div className="p-3">
             <p className="text-xs font-medium text-white truncate">{asset.title}</p>
-            <p className="text-[10px] text-muted-foreground">{categoryLabel(asset.category)}</p>
+            <p className="text-[10px] text-muted-foreground">{categoryLabel(asset.category)}{asset.mediaSource === "SAMPLE" ? " · Illustrative / sample" : asset.mediaSource === "ACTUAL" ? " · Actual property media" : ""}</p>
           </div>
         </div>
       );
@@ -476,6 +499,12 @@ export default function ProjectPresentationPage() {
                   {project.description}
                 </p>
               )}
+              {projectFacts.length > 0 && <dl className="mt-5 grid gap-2 sm:grid-cols-2">
+                {projectFacts.map(([key, value]) => <div key={key} className="rounded-xl border border-white/10 bg-white/[0.025] px-3 py-2">
+                  <dt className="text-[10px] uppercase tracking-wide text-white/45">{propertyLabel(key)}</dt>
+                  <dd className="mt-0.5 text-sm text-foreground/90">{propertyValue(value)}</dd>
+                </div>)}
+              </dl>}
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -502,6 +531,14 @@ export default function ProjectPresentationPage() {
               This project is currently sold out.
             </p>
           )}
+          {amenityDetails.length > 0 && <div className="mt-5 border-t border-white/10 pt-4">
+            <h2 className="text-xs font-semibold uppercase tracking-wider text-white/55">Amenities &amp; delivery status</h2>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {amenityDetails.map(([id, detail]) => <span key={id} className="rounded-full border border-white/10 bg-white/[0.035] px-3 py-1 text-xs text-foreground/85">
+                {propertyLabel(id)} · {detail.status?.replaceAll("_", " ") ?? "Status pending"}{detail.monthlyCharge != null ? ` · ₹${detail.monthlyCharge.toLocaleString("en-IN")}` : ""}
+              </span>)}
+            </div>
+          </div>}
           <div className="mt-6 flex flex-wrap items-center gap-2.5 border-t border-white/10 pt-5">
             <ProjectPdfDownloadButton project={project} assets={assets} units={units} unitSummary={unitSummary} />
             <Link
@@ -675,7 +712,7 @@ export default function ProjectPresentationPage() {
           )}
 
           <div className="mt-4 overflow-x-auto rounded-2xl border border-white/10 glass">
-            <table className="w-full min-w-[560px] text-left text-sm">
+            <table className="w-full min-w-[760px] text-left text-sm">
               <thead>
                 <tr className="border-b border-white/10 text-xs uppercase tracking-wide text-muted-foreground">
                   <th className="px-4 py-3 font-medium">Plot</th>
@@ -683,6 +720,8 @@ export default function ProjectPresentationPage() {
                   <th className="px-4 py-3 font-medium">Area (sq.ft)</th>
                   <th className="px-4 py-3 font-medium">Price</th>
                   <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Property details</th>
+                  <th className="px-4 py-3 font-medium">Photos</th>
                 </tr>
               </thead>
               <tbody>
@@ -698,6 +737,15 @@ export default function ProjectPresentationPage() {
                         <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${meta.cls}`}>
                           {meta.label}
                         </span>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-foreground/70">
+                        {Object.entries(u.propertyDetails ?? {}).filter(([, value]) => propertyValue(value) !== null).slice(0, 4).map(([key, value]) => `${propertyLabel(key)}: ${propertyValue(value)}`).join(" · ") || "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        {u.assets?.[0] ? <a href={u.assets[0].fileUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-xs text-sky-300 hover:text-sky-200">
+                          <img src={u.assets[0].fileUrl} alt={u.assets[0].title} loading="lazy" className="h-10 w-14 rounded-md object-cover" />
+                          {u.assets.length > 1 && <span>+{u.assets.length - 1}</span>}
+                        </a> : <span className="text-xs text-muted-foreground">—</span>}
                       </td>
                     </tr>
                   );

@@ -11,6 +11,8 @@ import { emitUnitUpdate } from "../sockets";
 import { UNIT_LOCK_MINUTES } from "../config/constants";
 import { notifyUser, notifyRole } from "../services/notificationService";
 import { enqueueRequirementMatchJob } from "../services/propertyRequirementMatching";
+import { getPropertyAccessTier } from "../lib/propertyAccess";
+import { filterPropertyDetails, resolvePropertyCategoryId, validatePropertyDetails } from "../lib/propertySystem";
 
 const router = Router();
 router.use(authenticate);
@@ -71,7 +73,22 @@ router.get("/", async (req: AuthedRequest, res) => {
     .from(units)
     .where(conditions.length ? and(...conditions) : undefined)
     .orderBy(asc(units.unitNumber));
-  res.json({ units: rows });
+  const projectIds = [...new Set(rows.map((unit) => String(unit.projectId)))];
+  const parentProjects = projectIds.length
+    ? await db.select({ _id: projects._id, developerId: projects.developerId, projectType: projects.projectType, subcategory: projects.subcategory })
+      .from(projects).where(inArray(projects._id, projectIds))
+    : [];
+  const projectById = new Map(parentProjects.map((project) => [String(project._id), project]));
+  const tier = role === "ADMIN" || role === "DEVELOPER" ? "PREMIUM" : await getPropertyAccessTier(db, req.user);
+  res.json({ units: rows.map((unit) => {
+    const parent = projectById.get(String(unit.projectId));
+    const privileged = role === "ADMIN" || Boolean(parent && String(parent.developerId) === req.user!.userId);
+    const categoryId = resolvePropertyCategoryId(parent?.projectType, parent?.subcategory);
+    return {
+      ...unit,
+      propertyDetails: privileged ? unit.propertyDetails : filterPropertyDetails(unit.propertyDetails, categoryId, parent?.subcategory, tier),
+    };
+  }) });
 });
 router.post("/", requireRole("DEVELOPER", "ADMIN"), async (req: AuthedRequest, res) => {
   const parsed = createUnitSchema.safeParse(req.body);
@@ -84,11 +101,14 @@ router.post("/", requireRole("DEVELOPER", "ADMIN"), async (req: AuthedRequest, r
   if (req.user!.role === "DEVELOPER" && String(project.developerId) !== req.user!.userId) {
     return res.status(404).json({ error: "Project not found" });
   }
+  const checkedDetails = validatePropertyDetails(parsed.data.propertyDetails);
+  if (!checkedDetails.ok) return res.status(400).json({ error: checkedDetails.error });
 
   const [unit] = await db
     .insert(units)
     .values({
       ...parsed.data,
+      propertyDetails: checkedDetails.value,
       // A unit can be listed without human-readable plot dimensions.
       plotSize: parsed.data.plotSize?.trim() || null,
       priceHistory: [{ price: parsed.data.price, changedAt: new Date().toISOString() }],
@@ -324,7 +344,7 @@ router.patch("/:id", requireRole("DEVELOPER", "ADMIN"), async (req: AuthedReques
   // area, plot size and/or price from the inventory table. Triggered when any
   // non-price/status field is present so the price-only and status-only paths
   // below stay untouched.
-  const detailKeys = ["unitNumber", "type", "areaSqft", "plotSize"] as const;
+  const detailKeys = ["unitNumber", "type", "areaSqft", "plotSize", "propertyDetails"] as const;
   if (detailKeys.some((k) => req.body?.[k] !== undefined)) {
     const parsed = editUnitSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: zodMessage(parsed.error), issues: parsed.error.flatten() });
@@ -335,6 +355,11 @@ router.patch("/:id", requireRole("DEVELOPER", "ADMIN"), async (req: AuthedReques
     if (d.type !== undefined) upd.type = d.type;
     if (d.areaSqft !== undefined) upd.areaSqft = d.areaSqft;
     if (d.plotSize !== undefined) upd.plotSize = d.plotSize || null;
+    if (d.propertyDetails !== undefined) {
+      const checked = validatePropertyDetails(d.propertyDetails);
+      if (!checked.ok) return res.status(400).json({ error: checked.error });
+      upd.propertyDetails = checked.value;
+    }
     if (d.price !== undefined) {
       upd.price = d.price;
       // Only append to price history when the price actually changes.

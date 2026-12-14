@@ -8,6 +8,9 @@ export const PROJECT_TYPE_VALUES = [
   "COMMERCIAL",
   "INDUSTRIAL",
   "LAND",
+  "INSTITUTIONAL",
+  "HOSPITALITY",
+  "REDEVELOPMENT",
   "MIXED",
   "RESIDENTIAL",
   "MIXED_USE",
@@ -31,6 +34,8 @@ export const createProjectSchema = z.object({
     .optional(),
   commissionPercent: z.number().min(0).max(20).default(3),
   projectType: z.enum(PROJECT_TYPE_VALUES).optional(),
+  subcategory: z.string().trim().max(80).optional(),
+  propertyDetails: z.record(z.string(), z.unknown()).optional(),
   brochureUrl: z.string().url().optional().or(z.literal("")),
   priceListUrl: z.string().url().optional().or(z.literal("")),
   // Admin-only: assign the new project to an existing developer. Ignored for
@@ -50,6 +55,7 @@ export const createUnitSchema = z.object({
     z.string().trim().max(60).optional(),
   ),
   price: z.number().positive(),
+  propertyDetails: z.record(z.string(), z.unknown()).optional(),
 });
 export type CreateUnitInput = z.infer<typeof createUnitSchema>;
 
@@ -62,4 +68,5 @@ export const editUnitSchema = z.object({
   areaSqft: z.number().positive().optional(),
   plotSize: z.string().max(60).nullable().optional(),
   price: z.number().positive().optional(),
+  propertyDetails: z.record(z.string(), z.unknown()).optional(),
 });

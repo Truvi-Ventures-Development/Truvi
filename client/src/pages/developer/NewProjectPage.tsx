@@ -26,7 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuthStore } from "@/store/authStore";
-import { PROJECT_TYPE_OPTIONS, inventoryTerms } from "@/lib/projectTypes";
+import { inventoryTerms } from "@/lib/projectTypes";
 import { APPROVAL_AUTHORITIES, authorityMeta } from "@/lib/approvals";
 
 /** Everything a developer uploads for a complete listing. Step 1 collects the
@@ -80,6 +80,8 @@ const EMPTY_FORM = {
   city: "",
   location: "",
   projectType: "",
+  subcategory: "",
+  propertyDetails: {} as Record<string, unknown>,
   approvalAuthority: "RERA" as "RERA" | "DISTRICT_PANCHAYAT" | "DTCP",
   reraNumber: "",
   totalUnits: "",
@@ -91,6 +93,29 @@ const EMPTY_FORM = {
   developerId: "",
 };
 type ProjectForm = typeof EMPTY_FORM;
+
+interface CatalogueField {
+  key: string;
+  label: string;
+  scope: "PROJECT" | "UNIT";
+  type: "text" | "textarea" | "number" | "boolean" | "date" | "select";
+  unit?: string;
+  options?: string[];
+  group: string;
+  access: "GUEST" | "REGISTERED" | "PREMIUM";
+}
+interface CatalogueSubcategory {
+  id: string;
+  label: string;
+  minProjectPhotos: number;
+  minUnitPhotos: number;
+  fields: CatalogueField[];
+}
+interface PropertyCatalogue {
+  categories: Array<{ id: string; label: string; projectType: string; subcategories: CatalogueSubcategory[]; notes?: string }>;
+  sharedFields: CatalogueField[];
+  amenities: Array<{ id: string; label: string; group: string; statuses: string[] }>;
+}
 
 /** Auto-save draft per user account so leaving the page never loses progress */
 const DRAFT_KEY = (userId: string) => `truvi-new-project-draft:${userId}`;
@@ -117,8 +142,15 @@ export default function NewProjectPage() {
   const [form, setForm] = useState<ProjectForm>(() => restored ?? EMPTY_FORM);
   const [draftRestored, setDraftRestored] = useState(!!restored && !isBlank(restored));
   const [developers, setDevelopers] = useState<DeveloperOption[]>([]);
+  const [catalogue, setCatalogue] = useState<PropertyCatalogue | null>(null);
   const [photos, setPhotos] = useState<File[]>([]);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    api.get("/projects/property-catalog").then(({ data }) => setCatalogue(data)).catch(() => {
+      toast.error("Property categories could not be loaded. Refresh and try again.");
+    });
+  }, []);
 
   // Auto-save the form as a draft on every change
   useEffect(() => {
@@ -169,6 +201,10 @@ export default function NewProjectPage() {
       toast.error("Please provide both city and locality.");
       return;
     }
+    if (!form.projectType || !form.subcategory) {
+      toast.error("Choose a property category and subtype so the right property fields are saved.");
+      return;
+    }
 
     setLoading(true);
     try {
@@ -178,6 +214,8 @@ export default function NewProjectPage() {
         city: form.city.trim(),
         location: form.location.trim(),
         projectType: form.projectType || undefined,
+        subcategory: form.subcategory || undefined,
+        propertyDetails: form.propertyDetails,
         approvalAuthority: form.approvalAuthority,
         reraNumber: form.reraNumber?.trim() || undefined,
         totalUnits: form.totalUnits ? Number(form.totalUnits) : undefined,
@@ -244,6 +282,44 @@ export default function NewProjectPage() {
   }
 
   const selectedAuthority = authorityMeta(form.approvalAuthority);
+  const selectedCategory = catalogue?.categories.find((category) => category.projectType === form.projectType)
+    ?? (form.projectType === "APARTMENT" || form.projectType === "VILLA" || form.projectType === "PLOTTED"
+      ? catalogue?.categories.find((category) => category.id === "RESIDENTIAL")
+      : undefined);
+  const selectedSubcategory = selectedCategory?.subcategories.find((subcategory) => subcategory.id === form.subcategory);
+  const propertyFields = [...(catalogue?.sharedFields ?? []), ...(selectedSubcategory?.fields ?? [])]
+    .filter((field, index, fields) => field.scope === "PROJECT" && field.key !== "amenities" && fields.findIndex((item) => item.key === field.key) === index);
+  const propertyFieldGroups = [...new Set(propertyFields.map((field) => field.group))];
+  const amenityDetails = (form.propertyDetails.amenities && typeof form.propertyDetails.amenities === "object"
+    ? form.propertyDetails.amenities : {}) as Record<string, { status?: string; monthlyCharge?: number }>;
+
+  function setPropertyField(key: string, value: unknown) {
+    setForm((current) => ({ ...current, propertyDetails: { ...current.propertyDetails, [key]: value } }));
+  }
+
+  function renderPropertyField(field: CatalogueField) {
+    const value = form.propertyDetails[field.key];
+    const className = "h-10 w-full rounded-xl border border-white/15 bg-background/80 px-3 text-sm text-white outline-none transition focus:border-sky-400 focus:ring-1 focus:ring-sky-400";
+    return (
+      <label key={field.key} className="block space-y-1.5 text-xs font-semibold text-foreground">
+        <span>{field.label}{field.unit ? ` (${field.unit})` : ""}</span>
+        {field.type === "boolean" ? (
+          <span className="flex h-10 items-center gap-2 rounded-xl border border-white/15 bg-background/80 px-3 text-sm text-muted-foreground">
+            <input type="checkbox" checked={value === true} onChange={(event) => setPropertyField(field.key, event.target.checked)} />
+            Yes
+          </span>
+        ) : field.type === "select" ? (
+          <select className={className} value={String(value ?? "")} onChange={(event) => setPropertyField(field.key, event.target.value || undefined)}>
+            <option value="">Select</option>{(field.options ?? []).map((option) => <option key={option}>{option}</option>)}
+          </select>
+        ) : field.type === "textarea" ? (
+          <textarea className="min-h-20 w-full rounded-xl border border-white/15 bg-background/80 px-3 py-2 text-sm text-white outline-none transition focus:border-sky-400 focus:ring-1 focus:ring-sky-400" value={String(value ?? "")} onChange={(event) => setPropertyField(field.key, event.target.value || undefined)} />
+        ) : (
+          <input className={className} type={field.type === "date" ? "date" : field.type === "number" ? "number" : "text"} min={field.type === "number" ? "0" : undefined} value={String(value ?? "")} onChange={(event) => setPropertyField(field.key, field.type === "number" ? (event.target.value ? Number(event.target.value) : undefined) : event.target.value || undefined)} />
+        )}
+      </label>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-background via-background to-black text-foreground">
@@ -349,23 +425,71 @@ export default function NewProjectPage() {
                   </label>
                   <select
                     id="projectType"
-                    value={form.projectType}
-                    onChange={(e) => setForm({ ...form, projectType: e.target.value })}
+                    value={selectedCategory?.id ?? ""}
+                    onChange={(e) => {
+                      const category = catalogue?.categories.find((item) => item.id === e.target.value);
+                      setForm({ ...form, projectType: category?.projectType ?? "", subcategory: "", propertyDetails: {} });
+                    }}
                     className="h-11 w-full rounded-xl border border-white/15 bg-background/80 px-3.5 text-sm text-white outline-none transition focus:border-sky-400 focus:ring-1 focus:ring-sky-400"
                   >
                     <option value="">— Select project category —</option>
-                    {PROJECT_TYPE_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.emoji} {o.label} ({o.group}s of {o.unit}s)
-                      </option>
-                    ))}
+                    {(catalogue?.categories ?? []).map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
                   </select>
                   <p className="text-[11px] text-muted-foreground">
-                    {form.projectType
-                      ? `Your inventory will organize ${inventoryTerms(form.projectType).unit.toLowerCase()}s categorized by ${inventoryTerms(form.projectType).group.toLowerCase()}.`
-                      : "Apartment, Villa, Plotted Development, Commercial, or Mixed — shapes your inventory schema."}
+                    {selectedCategory
+                      ? `Select a subtype to load its project and unit fields. ${inventoryTerms(form.projectType).unit}s stay in the existing inventory flow.`
+                      : "Choose a property category to load its matching inventory fields."}
                   </p>
                 </div>
+
+                {selectedCategory && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="projectSubcategory" className="block text-xs font-semibold text-foreground">Property subtype</label>
+                    <select id="projectSubcategory" value={form.subcategory} onChange={(event) => setForm({ ...form, subcategory: event.target.value, propertyDetails: {} })} className="h-11 w-full rounded-xl border border-white/15 bg-background/80 px-3.5 text-sm text-white outline-none transition focus:border-sky-400 focus:ring-1 focus:ring-sky-400">
+                      <option value="">— Select property subtype —</option>
+                      {selectedCategory.subcategories.map((subcategory) => <option key={subcategory.id} value={subcategory.id}>{subcategory.label}</option>)}
+                    </select>
+                    {selectedCategory.notes && <p className="text-[11px] text-muted-foreground">{selectedCategory.notes}</p>}
+                  </div>
+                )}
+
+                {selectedSubcategory && propertyFields.length > 0 && (
+                  <section className="space-y-4 rounded-xl border border-white/10 bg-background/30 p-4">
+                    <div>
+                      <h3 className="text-xs font-bold uppercase tracking-wide text-sky-300">Property facts</h3>
+                      <p className="mt-1 text-[11px] text-muted-foreground">Optional facts for this category. Unit-by-unit attributes can be added in the inventory workspace.</p>
+                    </div>
+                    {propertyFieldGroups.map((group) => (
+                      <div key={group} className="space-y-2">
+                        <h4 className="text-[11px] font-semibold text-muted-foreground">{group}</h4>
+                        <div className="grid gap-3 sm:grid-cols-2">{propertyFields.filter((field) => field.group === group).map(renderPropertyField)}</div>
+                      </div>
+                    ))}
+                    {catalogue?.amenities?.length ? (
+                      <details className="rounded-xl border border-white/10 bg-background/30 p-3">
+                        <summary className="cursor-pointer text-xs font-semibold text-foreground">Amenities and delivery status</summary>
+                        <p className="mt-2 text-[11px] text-muted-foreground">Choose only amenities the project provides. Mark planned or chargeable items accurately.</p>
+                        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                          {catalogue.amenities.map((amenity) => {
+                            const current = amenityDetails[amenity.id];
+                            return <div key={amenity.id} className="grid grid-cols-[1fr_160px] items-center gap-2 rounded-lg border border-white/10 p-2">
+                              <span className="text-xs text-foreground">{amenity.label}<span className="block text-[10px] text-muted-foreground">{amenity.group}</span></span>
+                              <select className="h-9 rounded-lg border border-white/15 bg-background px-2 text-xs text-white" value={current?.status ?? ""} onChange={(event) => {
+                                const next = { ...amenityDetails };
+                                if (!event.target.value) delete next[amenity.id];
+                                else next[amenity.id] = { ...current, status: event.target.value };
+                                setPropertyField("amenities", next);
+                              }}>
+                                <option value="">Not listed</option>{amenity.statuses.map((status) => <option key={status} value={status}>{status.replaceAll("_", " ")}</option>)}
+                              </select>
+                              {current?.status === "CHARGEABLE" && <input aria-label={`${amenity.label} monthly charge`} type="number" min="0" placeholder="Charge (₹)" value={current.monthlyCharge ?? ""} className="col-start-2 h-8 rounded-lg border border-white/15 bg-background px-2 text-xs text-white" onChange={(event) => setPropertyField("amenities", { ...amenityDetails, [amenity.id]: { ...current, monthlyCharge: event.target.value ? Number(event.target.value) : undefined } })} />}
+                            </div>;
+                          })}
+                        </div>
+                      </details>
+                    ) : null}
+                  </section>
+                )}
 
                 {/* Description */}
                 <div className="space-y-1.5">
