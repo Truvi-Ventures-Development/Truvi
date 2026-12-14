@@ -565,7 +565,10 @@ export const projects = pgTable(
     scoreAdjustmentReason: text("score_adjustment_reason"),
     scoreAdjustedAt: timestamp("score_adjusted_at", { withTimezone: true, mode: "date" }),
     verificationDetails: jsonb("verification_details").$type<VerificationDetails>().default(DEFAULT_VERIFICATION_DETAILS),
-    projectType: text("project_type").$type<ProjectType>(),
+    // Project types are catalogue-managed and can be added by admins. Keep
+    // this column open-ended instead of narrowing it to the legacy built-in
+    // ProjectType union, so validated custom types can be inserted safely.
+    projectType: text("project_type"),
     // Explicit subtype + flexible, catalogue-described property facts. These
     // additive JSON fields let the inventory cover residential, commercial,
     // industrial and future sectors without destructive schema reshaping.
