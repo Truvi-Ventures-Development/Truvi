@@ -69,6 +69,9 @@ export function emitUnitUpdate(projectId: string, unit: unknown) {
       const raw = unit && typeof unit === "object" ? unit as Record<string, unknown> : {};
       const safeUnit = { ...raw };
       delete safeUnit.lockedByCPId;
+      // Detailed attributes are tier-gated by the HTTP APIs. Realtime events
+      // carry availability/plan markers only, never bypassing that policy.
+      delete safeUnit.propertyDetails;
       getIO().to([...rooms]).emit("unit:update", { projectId, unit: safeUnit });
     } catch (error) {
       // Event delivery is best-effort; failed lookups must never trigger a global broadcast.

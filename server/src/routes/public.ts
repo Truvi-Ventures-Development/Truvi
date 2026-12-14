@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb } from "../config/db";
 import { projects, projectAssets, units, users } from "../db/schema";
 import { isApprovalEvidenceVerified } from "../lib/approvalEvidence";
@@ -60,7 +60,7 @@ router.get("/projects", async (req, res) => {
     const coverRows = await db
       .select({ projectId: projectAssets.projectId, fileUrl: projectAssets.fileUrl })
       .from(projectAssets)
-      .where(and(inArray(projectAssets.projectId, ids), inArray(projectAssets.category, ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"]), eq(projectAssets.verified, true)))
+      .where(and(inArray(projectAssets.projectId, ids), isNull(projectAssets.unitId), inArray(projectAssets.category, ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"]), eq(projectAssets.verified, true)))
       .orderBy(sql`${projectAssets.aiScore} desc nulls last`, desc(projectAssets.sizeBytes), desc(projectAssets.createdAt));
     const coverMap = new Map<string, string>();
     for (const c of coverRows) if (!coverMap.has(String(c.projectId))) coverMap.set(String(c.projectId), c.fileUrl);

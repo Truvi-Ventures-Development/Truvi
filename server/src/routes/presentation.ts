@@ -4,7 +4,7 @@ import multer from "multer";
 import path from "path";
 import fs from "fs";
 import { z } from "zod";
-import { and, asc, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 import { getDb } from "../config/db";
 import {
   projects,
@@ -30,6 +30,8 @@ import { optimizeUploadedImage } from "../services/media/optimizeImage";
 import { generateThumbnail } from "../services/media/thumbnail";
 import { presentLegalAssetUrl } from "../services/protectedLegalFiles";
 import { withoutPrivateProjectFields } from "../lib/projectPrivacy";
+import { getPropertyAccessTier } from "../lib/propertyAccess";
+import { filterPropertyDetails, resolvePropertyCategoryId } from "../lib/propertySystem";
 
 const router = Router();
 
@@ -141,8 +143,9 @@ router.get("/:id", async (req: AuthedRequest, res) => {
   if (!row) return res.status(404).json({ error: "Project not found" });
 
   const project = row.project;
+  const propertyViewer = optionalUser(req);
   if (project.approvalStatus !== "APPROVED") {
-    const user = optionalUser(req);
+    const user = propertyViewer;
     const isOwner = user && String(project.developerId) === user.userId;
     const isEmployeeSubmitter = user?.role === "EMPLOYEE" && await canEmployeeManageSubmittedProject(project, user.userId);
     if (!user || (user.role !== "ADMIN" && !isOwner && !isEmployeeSubmitter)) {
@@ -187,10 +190,28 @@ router.get("/:id", async (req: AuthedRequest, res) => {
       areaSqft: units.areaSqft,
       price: units.price,
       status: units.status,
+      propertyDetails: units.propertyDetails,
     })
     .from(units)
     .where(eq(units.projectId, project._id))
     .orderBy(asc(units.unitNumber));
+  const unitIds = unitRows.map((unit) => unit._id);
+  const unitAssets = unitIds.length
+    ? await db.select().from(projectAssets)
+      .where(and(
+        eq(projectAssets.projectId, project._id),
+        // Unit media is limited to listing photos; never attach legal files.
+        inArray(projectAssets.unitId, unitIds),
+        inArray(projectAssets.category, ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"]),
+        eq(projectAssets.verified, true),
+      ))
+      .orderBy(desc(projectAssets.createdAt))
+    : [];
+  const unitAssetsById = new Map<string, typeof unitAssets>();
+  for (const asset of unitAssets) {
+    if (!asset.unitId) continue;
+    unitAssetsById.set(String(asset.unitId), [...(unitAssetsById.get(String(asset.unitId)) ?? []), asset]);
+  }
   const byType: Record<string, number> = {};
   let available = 0;
   let maxUnitNo = 0;
@@ -212,16 +233,34 @@ router.get("/:id", async (req: AuthedRequest, res) => {
         : unitRows.length;
   const unitSummary = { total, listed: unitRows.length, available, byType };
 
+  const isProjectOwner = propertyViewer && String(project.developerId) === propertyViewer.userId;
+  const isEmployeeEditor = propertyViewer?.role === "EMPLOYEE" && await canEmployeeManageSubmittedProject(project, propertyViewer.userId);
+  const internalViewer = propertyViewer?.role === "ADMIN" || isProjectOwner || isEmployeeEditor;
+  const accessTier = internalViewer ? "PREMIUM" : await getPropertyAccessTier(db, propertyViewer);
+  const categoryId = resolvePropertyCategoryId(project.projectType, project.subcategory);
+
   res.json({
     project: withoutPrivateProjectFields(
-      { ...project, developerId: row.developer ?? project.developerId },
-      optionalUser(req),
+      {
+        ...project,
+        developerId: row.developer ?? project.developerId,
+        propertyDetails: internalViewer
+          ? project.propertyDetails
+          : filterPropertyDetails(project.propertyDetails, categoryId, project.subcategory, accessTier),
+      },
+      propertyViewer,
       String(project.developerId),
     ),
     // Pending legal files receive a short-lived URL for authenticated owners/admins.
-    assets: assets.map((asset) => ({ ...asset, fileUrl: presentLegalAssetUrl(asset) })),
+    assets: assets.filter((asset) => !asset.unitId).map((asset) => ({ ...asset, fileUrl: presentLegalAssetUrl(asset) })),
     unitSummary,
-    units: unitRows,
+    units: unitRows.map((unit) => ({
+      ...unit,
+      assets: (unitAssetsById.get(String(unit._id)) ?? []).map((asset) => ({ ...asset, fileUrl: presentLegalAssetUrl(asset) })),
+      propertyDetails: internalViewer
+        ? unit.propertyDetails
+        : filterPropertyDetails(unit.propertyDetails, categoryId, project.subcategory, accessTier),
+    })),
   });
 });
 
@@ -274,12 +313,54 @@ router.post(
       category: z.enum(ASSET_CATEGORIES),
       title: z.string().min(1, "Title required"),
       description: z.string().optional(),
+      unitId: z.string().uuid().optional(),
+      mediaSource: z.enum(["ACTUAL", "SAMPLE"]).optional(),
     });
     const parsed = bodySchema.safeParse(req.body);
     if (!parsed.success) {
       // Don't orphan the file on validation failure
       fs.unlink(req.file.path, () => {});
       return res.status(400).json({ error: zodMessage(parsed.error), issues: parsed.error.flatten() });
+    }
+
+    const mediaSourceCategories = new Set(["GALLERY_IMAGE", "GALLERY_VIDEO", "EXTERIOR_IMAGE", "INTERIOR_IMAGE", "RENDER_3D", "VIEW_360"]);
+    if (parsed.data.mediaSource && !mediaSourceCategories.has(parsed.data.category)) {
+      fs.unlink(req.file.path, () => {});
+      return res.status(400).json({ error: "Actual/sample labels apply to property photos, renders, and walkthrough media only." });
+    }
+
+    if (parsed.data.unitId) {
+      const [unit] = await getDb().select({ _id: units._id })
+        .from(units)
+        .where(and(eq(units._id, parsed.data.unitId), eq(units.projectId, project._id)))
+        .limit(1);
+      if (!unit) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ error: "Choose a unit that belongs to this project." });
+      }
+      if (!(["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"] as string[]).includes(parsed.data.category)) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ error: "Unit media accepts gallery, exterior, or interior photos only." });
+      }
+      const existing = await getDb().select({ _id: projectAssets._id }).from(projectAssets)
+        .where(and(eq(projectAssets.unitId, parsed.data.unitId), inArray(projectAssets.category, ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"])))
+        .limit(30);
+      if (existing.length >= 30) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ error: "A unit can have up to 30 photos." });
+      }
+    } else if (["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"].includes(parsed.data.category)) {
+      const existing = await getDb().select({ _id: projectAssets._id }).from(projectAssets)
+        .where(and(
+          eq(projectAssets.projectId, project._id),
+          isNull(projectAssets.unitId),
+          inArray(projectAssets.category, ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"]),
+        ))
+        .limit(30);
+      if (existing.length >= 30) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ error: "A project can have up to 30 gallery photos." });
+      }
     }
 
     const extension = path.extname(req.file.originalname).toLowerCase();
@@ -298,6 +379,14 @@ router.post(
     if (parsed.data.category === "PROJECT_LAYOUT_PDF" && extension !== ".pdf") {
       fs.unlink(req.file.path, () => {});
       return res.status(400).json({ error: "Project Layout PDF accepts PDF files only." });
+    }
+    if (parsed.data.category === "BROCHURE" && (extension !== ".pdf" || req.file.size > 20 * 1024 * 1024)) {
+      fs.unlink(req.file.path, () => {});
+      return res.status(400).json({ error: "Brochures must be PDF files up to 20 MB." });
+    }
+    if (parsed.data.unitId && (!imageExtensions.has(extension) || !req.file.mimetype.startsWith("image/"))) {
+      fs.unlink(req.file.path, () => {});
+      return res.status(400).json({ error: "Unit photos must be image files." });
     }
     if (imageOnlyCategories.has(parsed.data.category) && (!imageExtensions.has(extension) || !req.file.mimetype.startsWith("image/"))) {
       fs.unlink(req.file.path, () => {});
@@ -332,7 +421,9 @@ router.post(
       .insert(projectAssets)
       .values({
         projectId: project._id,
+        unitId: parsed.data.unitId ?? null,
         category: parsed.data.category,
+        mediaSource: parsed.data.mediaSource ?? "UNSPECIFIED",
         title: parsed.data.title,
         description: parsed.data.description,
         fileUrl: assetFileUrl(req.file.filename),

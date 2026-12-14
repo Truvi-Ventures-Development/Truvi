@@ -13,6 +13,7 @@ import type { Project, ProjectAsset } from "@/types";
 /** Categories treated as legal documents — public only after admin verification. */
 const LEGAL_CATEGORIES = ["APPROVAL_DOC", "APPROVAL_CERT"];
 const MULTI_IMAGE_CATEGORIES = new Set(["GALLERY_IMAGE", "SKETCH_LAYOUT", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"]);
+const MEDIA_SOURCE_CATEGORIES = new Set(["GALLERY_IMAGE", "GALLERY_VIDEO", "EXTERIOR_IMAGE", "INTERIOR_IMAGE", "RENDER_3D", "VIEW_360"]);
 const IMAGE_FILE_EXTENSIONS = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".svg"]);
 const VIDEO_FILE_EXTENSIONS = new Set([".mp4", ".webm", ".mov"]);
 
@@ -56,6 +57,7 @@ interface AssetUploadSectionProps {
     category: string,
     title: string,
     files: File[],
+    mediaSource: "ACTUAL" | "SAMPLE",
     onProgress: (index: number, percent: number) => void,
   ) => Promise<File[]>;
 }
@@ -63,6 +65,7 @@ interface AssetUploadSectionProps {
 function AssetUploadSection({ section, assetCount, isAdmin, onUpload }: AssetUploadSectionProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const [category, setCategory] = useState(section.categories[0].value);
+  const [mediaSource, setMediaSource] = useState<"ACTUAL" | "SAMPLE">(section.categories[0].value === "RENDER_3D" ? "SAMPLE" : "ACTUAL");
   const [title, setTitle] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -70,10 +73,10 @@ function AssetUploadSection({ section, assetCount, isAdmin, onUpload }: AssetUpl
   const [uploadIndex, setUploadIndex] = useState(0);
   const allowsMultipleImages = MULTI_IMAGE_CATEGORIES.has(category);
   const allowsMultipleMedia = category === "VIEW_360";
-  const isProjectLayoutPdf = category === "PROJECT_LAYOUT_PDF";
+  const isBrochurePdf = category === "BROCHURE" || category === "PROJECT_LAYOUT_PDF";
   const isImageOnly = ["SKETCH_LAYOUT", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"].includes(category);
 
-  const accept = isProjectLayoutPdf
+  const accept = isBrochurePdf
     ? ".pdf,application/pdf"
     : isImageOnly || allowsMultipleImages
       ? ".jpg,.jpeg,.png,.webp,.gif,.svg,image/*"
@@ -88,7 +91,7 @@ function AssetUploadSection({ section, assetCount, isAdmin, onUpload }: AssetUpl
     setUploadPct(0);
     setUploadIndex(0);
     try {
-      const remaining = await onUpload(category, title, files, (index, percent) => {
+      const remaining = await onUpload(category, title, files, mediaSource, (index, percent) => {
         setUploadIndex(index);
         setUploadPct(percent);
       });
@@ -128,6 +131,7 @@ function AssetUploadSection({ section, assetCount, isAdmin, onUpload }: AssetUpl
               value={category}
               onChange={(e) => {
                 setCategory(e.target.value);
+                setMediaSource(e.target.value === "RENDER_3D" ? "SAMPLE" : "ACTUAL");
                 setFiles([]);
                 if (fileRef.current) fileRef.current.value = "";
               }}
@@ -168,8 +172,13 @@ function AssetUploadSection({ section, assetCount, isAdmin, onUpload }: AssetUpl
                     e.target.value = "";
                     return;
                   }
-                  if (isProjectLayoutPdf && selected.some((file) => !file.name.toLowerCase().endsWith(".pdf"))) {
-                    toast.error("Project Layout PDF accepts PDF files only.");
+                  if (isBrochurePdf && selected.some((file) => !file.name.toLowerCase().endsWith(".pdf"))) {
+                    toast.error("Brochures and project layout documents accept PDF files only.");
+                    e.target.value = "";
+                    return;
+                  }
+                  if (category === "BROCHURE" && selected.some((file) => file.size > 20 * 1024 * 1024)) {
+                    toast.error("Each brochure PDF must be 20 MB or smaller.");
                     e.target.value = "";
                     return;
                   }
@@ -196,14 +205,22 @@ function AssetUploadSection({ section, assetCount, isAdmin, onUpload }: AssetUpl
               />
             </label>
           </div>
+          {MEDIA_SOURCE_CATEGORIES.has(category) && <div>
+            <Label className="text-foreground/90">Photo / media source</Label>
+            <select value={mediaSource} onChange={(event) => setMediaSource(event.target.value as "ACTUAL" | "SAMPLE")} className="mt-1 h-9 w-full rounded-lg border border-white/15 bg-card px-3 text-sm text-white outline-none focus:border-blue-500">
+              <option value="ACTUAL">Actual property photos / footage</option>
+              <option value="SAMPLE">Illustrative render / sample</option>
+            </select>
+          </div>}
         </div>
+        {MEDIA_SOURCE_CATEGORIES.has(category) && <p className="mt-2 text-[11px] text-muted-foreground">Label media honestly so buyers can tell completed property photos from proposed or sample visuals.</p>}
         <p className="mt-2 text-[11px] text-muted-foreground">
           {allowsMultipleImages
             ? "Select multiple images together. Each file can be up to 50 MB."
             : allowsMultipleMedia
               ? "Upload one or more 360° images or walkthrough videos, up to 50 MB each."
-              : isProjectLayoutPdf
-                ? "PDF only, up to 50 MB."
+            : isBrochurePdf
+              ? category === "BROCHURE" ? "PDF only, up to 20 MB." : "PDF only, up to 50 MB."
                 : "One file per upload. Images, PDF, video, office documents, and CAD files are supported up to 50 MB."}
         </p>
         {LEGAL_CATEGORIES.includes(category) && !isAdmin && (
@@ -270,6 +287,7 @@ export default function PresentationManager({ project, onProjectUpdated }: Props
     category: string,
     title: string,
     files: File[],
+    mediaSource: "ACTUAL" | "SAMPLE",
     onProgress: (index: number, percent: number) => void,
   ): Promise<File[]> {
     const uploaded: ProjectAsset[] = [];
@@ -281,6 +299,7 @@ export default function PresentationManager({ project, onProjectUpdated }: Props
       const fileBaseName = file.name.replace(/\.[^.]+$/, "");
       form.append("file", file);
       form.append("category", category);
+      if (MEDIA_SOURCE_CATEGORIES.has(category)) form.append("mediaSource", mediaSource);
       form.append("title", files.length > 1 && fileTitle ? `${fileTitle} — ${fileBaseName}` : fileTitle || fileBaseName);
       try {
         const res = await api.post(`/presentation/${project._id}/assets`, form, {

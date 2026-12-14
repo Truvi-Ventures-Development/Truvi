@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { zodMessage } from "../lib/validationError";
 import { z } from "zod";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { getDb } from "../config/db";
 import { projects, projectAssets, users, projectInvestmentTerms, projectInvestments, notifications } from "../db/schema";
 import { isValidId } from "../lib/ids";
@@ -20,7 +20,7 @@ async function coversFor(db: ReturnType<typeof getDb>, ids: string[]) {
   const rows = await db
     .select({ projectId: projectAssets.projectId, fileUrl: projectAssets.fileUrl })
     .from(projectAssets)
-    .where(and(inArray(projectAssets.projectId, ids), inArray(projectAssets.category, ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"]), eq(projectAssets.verified, true)))
+    .where(and(inArray(projectAssets.projectId, ids), isNull(projectAssets.unitId), inArray(projectAssets.category, ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"]), eq(projectAssets.verified, true)))
     .orderBy(desc(projectAssets.createdAt));
   for (const r of rows) if (!map.has(String(r.projectId))) map.set(String(r.projectId), r.fileUrl);
   return map;

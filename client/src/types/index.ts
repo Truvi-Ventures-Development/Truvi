@@ -51,6 +51,9 @@ export type ProjectType =
   | "INDUSTRIAL"
   | "LAND"
   | "MIXED"
+  | "INSTITUTIONAL"
+  | "HOSPITALITY"
+  | "REDEVELOPMENT"
   // Legacy values still present on older projects.
   | "RESIDENTIAL"
   | "MIXED_USE";
@@ -78,7 +81,9 @@ export interface PresentationInfo {
 export interface ProjectAsset {
   _id: string;
   projectId: string;
+  unitId?: string | null;
   category: string;
+  mediaSource?: "ACTUAL" | "SAMPLE" | "UNSPECIFIED";
   title: string;
   description?: string;
   fileUrl: string;
@@ -193,6 +198,8 @@ export interface Project {
   description: string;
   city: string;
   location: string;
+  subcategory?: string | null;
+  propertyDetails?: Record<string, unknown>;
   lat?: number | null;
   lng?: number | null;
   threeDModelUrl?: string | null;
@@ -270,6 +277,8 @@ export interface Unit {
   areaSqft: number;
   plotSize?: string | null;
   price: number;
+  propertyDetails?: Record<string, unknown>;
+  assets?: ProjectAsset[];
   status: UnitStatus;
   lockedByCPId?: string | null;
   lockExpiresAt?: string | null;

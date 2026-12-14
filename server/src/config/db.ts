@@ -39,6 +39,11 @@ async function ensureSchema(db: Db): Promise<void> {
     `ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "whatsapp_channel_joined" boolean NOT NULL DEFAULT false`,
     // Developer-managed project details + legal-doc verification gate.
     `ALTER TABLE "projects" ADD COLUMN IF NOT EXISTS "possession_date" timestamptz`,
+    // Dynamic property catalogue fields are additive and keep existing project
+    // and unit rows untouched during deployments.
+    `ALTER TABLE "projects" ADD COLUMN IF NOT EXISTS "subcategory" text`,
+    `ALTER TABLE "projects" ADD COLUMN IF NOT EXISTS "property_details" jsonb NOT NULL DEFAULT '{}'::jsonb`,
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "property_details" jsonb NOT NULL DEFAULT '{}'::jsonb`,
     // Sales availability is independent of project approval and preserves the listing.
     `ALTER TABLE "projects" ADD COLUMN IF NOT EXISTS "availability_status" text NOT NULL DEFAULT 'AVAILABLE'`,
     // Habitat eligibility is opt-in per project; existing approved listings
@@ -84,6 +89,10 @@ async function ensureSchema(db: Db): Promise<void> {
             'The Truvi team has physically visited and inspected the site.'
      WHERE NOT EXISTS (SELECT 1 FROM verification_checks WHERE name = 'Physical Site Visit (Truvi Team)')`,
     `ALTER TABLE "project_assets" ADD COLUMN IF NOT EXISTS "verified" boolean NOT NULL DEFAULT true`,
+    // Optional per-unit property photos; existing project media stays project-level.
+    `ALTER TABLE "project_assets" ADD COLUMN IF NOT EXISTS "unit_id" uuid REFERENCES "units"("id") ON DELETE CASCADE`,
+    `ALTER TABLE "project_assets" ADD COLUMN IF NOT EXISTS "media_source" text NOT NULL DEFAULT 'UNSPECIFIED'`,
+    `CREATE INDEX IF NOT EXISTS "project_assets_unit_category_created_idx" ON "project_assets" ("unit_id", "category", "created_at")`,
     // AI visual-quality score (0–100) for gallery images → automatic best-cover.
     `ALTER TABLE "project_assets" ADD COLUMN IF NOT EXISTS "ai_score" double precision`,
     // Optional plot size / dimensions per unit (e.g. "30x40 ft", "200 sq.yd").

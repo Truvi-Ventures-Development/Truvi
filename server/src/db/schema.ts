@@ -76,6 +76,9 @@ export type ProjectType =
   | "INDUSTRIAL"
   | "LAND"
   | "MIXED"
+  | "INSTITUTIONAL"
+  | "HOSPITALITY"
+  | "REDEVELOPMENT"
   // Legacy values still present on older projects.
   | "RESIDENTIAL"
   | "MIXED_USE";
@@ -135,6 +138,7 @@ export const ASSET_CATEGORIES = [
   "PROGRESS_UPDATE",
 ] as const;
 export type AssetCategory = (typeof ASSET_CATEGORIES)[number];
+export type MediaSource = "ACTUAL" | "SAMPLE" | "UNSPECIFIED";
 
 // ---------------------------------------------------------------------------
 // JSONB sub-document shapes (dates are ISO strings inside JSONB)
@@ -562,6 +566,11 @@ export const projects = pgTable(
     scoreAdjustedAt: timestamp("score_adjusted_at", { withTimezone: true, mode: "date" }),
     verificationDetails: jsonb("verification_details").$type<VerificationDetails>().default(DEFAULT_VERIFICATION_DETAILS),
     projectType: text("project_type").$type<ProjectType>(),
+    // Explicit subtype + flexible, catalogue-described property facts. These
+    // additive JSON fields let the inventory cover residential, commercial,
+    // industrial and future sectors without destructive schema reshaping.
+    subcategory: text("subcategory"),
+    propertyDetails: jsonb("property_details").$type<Record<string, unknown>>().notNull().default({}),
     presentationInfo: jsonb("presentation_info").$type<PresentationInfo>(),
     // Embed link from a third-party 3D platform (Matterport, Sketchfab,
     // Google Maps 3D/satellite embed, ...). When set, the frontend shows a
@@ -767,6 +776,9 @@ export const units = pgTable(
     // "200 sq.yd" — shown alongside the built-up area on listings.
     plotSize: text("plot_size"),
     price: doublePrecision("price").notNull(),
+    // Subtype facts for this individual unit/space; booking status remains in
+    // the existing status column so lock/reserve transactions are unchanged.
+    propertyDetails: jsonb("property_details").$type<Record<string, unknown>>().notNull().default({}),
     status: text("status").$type<UnitStatus>().notNull().default("AVAILABLE"),
     lockedByCPId: uuid("locked_by_cp_id").references(() => users._id),
     lockExpiresAt: timestamp("lock_expires_at", { withTimezone: true, mode: "date" }),
@@ -1431,7 +1443,11 @@ export const projectAssets = pgTable(
   {
     _id: uuid("id").defaultRandom().primaryKey(),
     projectId: uuid("project_id").notNull().references(() => projects._id),
+    // Optional inventory-unit association; null keeps existing project-level
+    // galleries and documents unchanged.
+    unitId: uuid("unit_id").references(() => units._id, { onDelete: "cascade" }),
     category: text("category").$type<AssetCategory>().notNull(),
+    mediaSource: text("media_source").$type<MediaSource>().notNull().default("UNSPECIFIED"),
     title: text("title").notNull(),
     description: text("description"),
     fileUrl: text("file_url").notNull(),
@@ -1448,7 +1464,10 @@ export const projectAssets = pgTable(
     aiScore: doublePrecision("ai_score"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
   },
-  (t) => [index("project_assets_project_category_created_idx").on(t.projectId, t.category, t.createdAt)]
+  (t) => [
+    index("project_assets_project_category_created_idx").on(t.projectId, t.category, t.createdAt),
+    index("project_assets_unit_category_created_idx").on(t.unitId, t.category, t.createdAt),
+  ]
 );
 
 /**

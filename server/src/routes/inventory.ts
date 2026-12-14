@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { getDb } from "../config/db";
 import { projects, units, users, projectAssets } from "../db/schema";
 import { isValidId } from "../lib/ids";
@@ -64,6 +64,7 @@ router.get("/", async (_req, res) => {
               inArray(projectAssets.projectId, projectIds),
               inArray(projectAssets.category, ["GALLERY_IMAGE", "GALLERY_VIDEO", "EXTERIOR_IMAGE", "INTERIOR_IMAGE", "VIEW_360"]),
               eq(projectAssets.verified, true),
+              isNull(projectAssets.unitId),
             ),
           )
           .orderBy(sql`${projectAssets.aiScore} desc nulls last`, desc(projectAssets.sizeBytes), desc(projectAssets.createdAt))

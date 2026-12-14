@@ -853,7 +853,7 @@ router.get("/projects", requireRole("EMPLOYEE"), async (req: AuthedRequest, res,
           projectId: projectAssets.projectId,
           fileUrl: projectAssets.fileUrl,
         }).from(projectAssets)
-          .where(and(inArray(projectAssets.projectId, projectIds), eq(projectAssets.category, "GALLERY_IMAGE")))
+          .where(and(inArray(projectAssets.projectId, projectIds), isNull(projectAssets.unitId), eq(projectAssets.category, "GALLERY_IMAGE")))
           .orderBy(desc(projectAssets.createdAt))
       : [];
     const coverMap = new Map<string, string>();
@@ -933,7 +933,7 @@ router.post("/projects/:id/submit", requireRole("EMPLOYEE"), async (req: AuthedR
     }
     const [[photo], [unit]] = await Promise.all([
       db.select({ id: projectAssets._id }).from(projectAssets)
-        .where(and(eq(projectAssets.projectId, project._id), eq(projectAssets.category, "GALLERY_IMAGE")))
+        .where(and(eq(projectAssets.projectId, project._id), isNull(projectAssets.unitId), eq(projectAssets.category, "GALLERY_IMAGE")))
         .limit(1),
       db.select({ id: units._id }).from(units).where(eq(units.projectId, project._id)).limit(1),
     ]);
