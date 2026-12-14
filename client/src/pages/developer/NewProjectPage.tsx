@@ -120,7 +120,6 @@ interface PropertyCatalogue {
     projectPhotosMinimum: number;
     maximumImagesPerGallery: number;
     imageMaxBytes: number;
-    imageMaxBytes: number;
     minimumImageWidth: number;
     minimumImageHeight: number;
     brochureMaxBytes: number;

@@ -29,8 +29,11 @@ export function idOf(ref: string | { _id: string } | null | undefined): string {
   return typeof ref === "string" ? ref : ref._id;
 }
 
-/** Resolves a populated ref's display name, falling back gracefully if unpopulated. */
-export function nameOf(ref: string | { name: string } | null | undefined, fallback = "—"): string {
+/** Resolves a populated account/project ref to its public display name. */
+export function nameOf(
+  ref: string | { name?: string | null; companyName?: string | null; developerProfile?: { companyName?: string | null } | null } | null | undefined,
+  fallback = "—",
+): string {
   if (!ref || typeof ref === "string") return fallback;
-  return ref.name;
+  return ref.companyName?.trim() || ref.developerProfile?.companyName?.trim() || ref.name?.trim() || fallback;
 }
