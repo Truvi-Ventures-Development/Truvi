@@ -2,6 +2,7 @@ import { Share2 } from "lucide-react";
 import { toast } from "sonner";
 import type { Project } from "@/types";
 import { isApprovalEvidenceVerified } from "@/lib/approvalEvidence";
+import { listedCompanyName } from "@/lib/projectCompany";
 
 /**
  * Share a property listing. Uses the device's native share sheet
@@ -21,10 +22,8 @@ function shareSummary(project: Project): string {
   lines.push(`🏡 *${project.name}*`);
   lines.push(`📍 ${project.location}, ${project.city}`);
 
-  const devName = typeof project.developerId === "object" && project.developerId
-    ? (project.developerId as { name?: string }).name
-    : null;
-  if (devName) lines.push(`🏗 By ${devName}`);
+  const companyName = listedCompanyName(project.developerId);
+  if (companyName) lines.push(`🏗 Listed by ${companyName}`);
 
   if (project.isVerified && isApprovalEvidenceVerified(project)) lines.push(`✅ Truvi approval evidence checked — review source and date on the listing`);
   if (project.reraNumber) lines.push(`📄 Developer-submitted ${project.approvalAuthority === "RERA" || !project.approvalAuthority ? "RERA" : "approval"} reference: ${project.reraNumber}`);

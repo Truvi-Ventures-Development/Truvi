@@ -227,13 +227,16 @@ export default function InventoryPage() {
     [projects],
   );
   const developers = useMemo(() => {
-    const byId = new Map<string, string>();
+    const byCompany = new Map<string, string>();
     for (const project of projects) {
-      if (project.developerId && typeof project.developerId === "object" && project.developerId.name) {
-        byId.set(project.developerId._id, project.developerId.name);
+      if (project.developerId && typeof project.developerId === "object") {
+        const companyName = project.developerId.companyName?.trim()
+          || project.developerId.developerProfile?.companyName?.trim()
+          || "Company not listed";
+        byCompany.set(companyName.toLocaleLowerCase(), companyName);
       }
     }
-    return [...byId].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+    return [...byCompany.values()].sort((a, b) => a.localeCompare(b));
   }, [projects]);
   const activeFilterCount = [cityFilter, developerFilter, availabilityFilter !== "ALL", minBudget, maxBudget, minSize, maxSize]
     .filter(Boolean).length;
@@ -243,7 +246,10 @@ export default function InventoryPage() {
     let list = projects.filter((p) => {
       if (q && !(p.name.toLowerCase().includes(q) || p.city.toLowerCase().includes(q) || p.location.toLowerCase().includes(q))) return false;
       if (cityFilter && p.city.toLowerCase() !== cityFilter.toLowerCase()) return false;
-      if (developerFilter && (typeof p.developerId !== "object" || !p.developerId || p.developerId._id !== developerFilter)) return false;
+      const companyName = typeof p.developerId === "object" && p.developerId
+        ? p.developerId.companyName?.trim() || p.developerId.developerProfile?.companyName?.trim() || "Company not listed"
+        : "Company not listed";
+      if (developerFilter && companyName.toLocaleLowerCase() !== developerFilter.toLocaleLowerCase()) return false;
       if (availabilityFilter !== "ALL" && p.availabilityStatus !== availabilityFilter) return false;
       const projectMinPrice = p.minPrice ?? (p.minRate ? p.minRate * 1000 : null);
       const projectMaxPrice = p.maxPrice ?? projectMinPrice;
@@ -415,10 +421,10 @@ export default function InventoryPage() {
                 </select>
               </label>
               <label className="block">
-                <span className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-medium uppercase tracking-[0.12em] text-white/45"><Building2 size={12} /> Developer</span>
-                <select value={developerFilter} onChange={(event) => setDeveloperFilter(event.target.value)} aria-label="Filter by developer" className="h-11 w-full rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none transition focus:border-sky-400/60 [&>option]:bg-[#0a0d14]">
-                  <option value="">All developers</option>
-                  {developers.map((developer) => <option key={developer.id} value={developer.id}>{developer.name}</option>)}
+                <span className="mb-1.5 flex items-center gap-1.5 px-1 text-[10px] font-medium uppercase tracking-[0.12em] text-white/45"><Building2 size={12} /> Listed company</span>
+                <select value={developerFilter} onChange={(event) => setDeveloperFilter(event.target.value)} aria-label="Filter by listed company" className="h-11 w-full rounded-xl border border-white/10 bg-[#10151e] px-3 text-sm text-white outline-none transition focus:border-sky-400/60 [&>option]:bg-[#0a0d14]">
+                  <option value="">All companies</option>
+                  {developers.map((company) => <option key={company} value={company}>{company}</option>)}
                 </select>
               </label>
             </div>
@@ -588,7 +594,9 @@ function ListingCard({
       ? haversineKm(coords, { lat: project.lat, lng: project.lng })
       : null;
 
-  const devName = typeof project.developerId === "object" ? (project.developerId as any).name : null;
+  const listedCompanyName = typeof project.developerId === "object"
+    ? project.developerId.companyName?.trim() || project.developerId.developerProfile?.companyName?.trim() || "Company not listed"
+    : "Company not listed";
   const typeLabel = project.projectType ? TYPE_LABEL[project.projectType] : null;
   const possessionYear = project.possessionDate ? new Date(project.possessionDate).getFullYear() : null;
 
@@ -684,7 +692,7 @@ function ListingCard({
             </div>
             <p className="mt-1.5 flex min-w-0 items-center gap-1.5 text-xs text-white/55">
               <MapPin size={12} className="shrink-0" />
-              <span className="min-w-0 truncate">{project.location}, {project.city}{devName ? ` · ${devName}` : ""}</span>
+              <span className="min-w-0 truncate">{project.location}, {project.city} · {listedCompanyName}</span>
             </p>
 
             {/* Meta chips */}

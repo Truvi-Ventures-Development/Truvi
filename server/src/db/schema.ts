@@ -1454,6 +1454,7 @@ export const projectAssets = pgTable(
     fileName: text("file_name").notNull(),
     mimeType: text("mime_type").notNull(),
     sizeBytes: doublePrecision("size_bytes").notNull(),
+    contentHash: text("content_hash"),
     uploadedBy: uuid("uploaded_by").notNull().references(() => users._id),
     // Legal documents (approvals, NOCs, RERA certs) uploaded by a developer
     // start unverified and only appear publicly after an admin verifies them.
@@ -1467,6 +1468,7 @@ export const projectAssets = pgTable(
   (t) => [
     index("project_assets_project_category_created_idx").on(t.projectId, t.category, t.createdAt),
     index("project_assets_unit_category_created_idx").on(t.unitId, t.category, t.createdAt),
+    index("project_assets_project_hash_idx").on(t.projectId, t.contentHash),
   ]
 );
 
@@ -2265,6 +2267,82 @@ export interface OnboardingSession {
   note?: string;
 }
 export type IPlatformSettings = typeof platformSettings.$inferSelect;
+
+// Normalized property catalogue tables let admins change types, per-category
+// fields, access tiers, and media policy without rewriting existing listings.
+export const propertyCategories = pgTable("property_categories", {
+  id: text("id").primaryKey(),
+  label: text("label").notNull(),
+  projectType: text("project_type").notNull(),
+  notes: text("notes"),
+  sortOrder: integer("sort_order").notNull().default(0),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
+
+export const propertySubcategories = pgTable("property_subcategories", {
+  id: text("id").primaryKey(),
+  categoryId: text("category_id").notNull().references(() => propertyCategories.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  minProjectPhotos: integer("min_project_photos").notNull().default(3),
+  minUnitPhotos: integer("min_unit_photos").notNull().default(0),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+export const propertyFieldDefinitions = pgTable("property_field_definitions", {
+  _id: uuid("id").defaultRandom().primaryKey(),
+  key: text("field_key").notNull(),
+  label: text("label").notNull(),
+  scope: text("scope").notNull(),
+  type: text("field_type").notNull(),
+  required: boolean("required").notNull().default(false),
+  unit: text("unit"),
+  options: jsonb("options").$type<string[] | null>(),
+  accessTier: text("access_tier").notNull().default("REGISTERED"),
+  fieldGroup: text("field_group").notNull().default("Property details"),
+  categoryId: text("category_id").references(() => propertyCategories.id, { onDelete: "cascade" }),
+  subcategoryId: text("subcategory_id").references(() => propertySubcategories.id, { onDelete: "cascade" }),
+  sortOrder: integer("sort_order").notNull().default(0),
+}, (t) => [index("property_fields_category_subcategory_idx").on(t.categoryId, t.subcategoryId, t.sortOrder)]);
+
+export const propertyAmenities = pgTable("property_amenities", {
+  _id: uuid("id").defaultRandom().primaryKey(),
+  amenityId: text("amenity_id").notNull(),
+  categoryId: text("category_id").references(() => propertyCategories.id, { onDelete: "cascade" }),
+  label: text("label").notNull(),
+  group: text("group_name").notNull(),
+  statuses: jsonb("statuses").$type<string[]>().notNull().default([]),
+  sortOrder: integer("sort_order").notNull().default(0),
+}, (t) => [index("property_amenities_category_idx").on(t.categoryId, t.sortOrder)]);
+
+export const propertyAmenityStatuses = pgTable("property_amenity_statuses", {
+  status: text("status").primaryKey(),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+export const propertyAccessTiers = pgTable("property_access_tiers", {
+  id: text("id").primaryKey(),
+  label: text("label").notNull(),
+  description: text("description").notNull(),
+  matrix: jsonb("matrix").$type<string[]>().notNull().default([]),
+  sortOrder: integer("sort_order").notNull().default(0),
+});
+
+export const propertyMediaRules = pgTable("property_media_rules", {
+  id: text("id").primaryKey().default("DEFAULT"),
+  projectPhotosMinimum: integer("project_photos_minimum").notNull().default(3),
+  maximumImagesPerGallery: integer("maximum_images_per_gallery").notNull().default(30),
+  recommendedImagePixels: text("recommended_image_pixels").notNull().default("1920 × 1080"),
+  minimumImagePixels: text("minimum_image_pixels").notNull().default("1200 × 800"),
+  minimumImageWidth: integer("minimum_image_width").notNull().default(1200),
+  minimumImageHeight: integer("minimum_image_height").notNull().default(800),
+  imageMaxBytes: integer("image_max_bytes").notNull().default(10485760),
+  brochureFormat: text("brochure_format").notNull().default("PDF"),
+  brochureMaxBytes: integer("brochure_max_bytes").notNull().default(20971520),
+  distinguishActualFromSample: boolean("distinguish_actual_from_sample").notNull().default(true),
+  generateCropVariants: boolean("generate_crop_variants").notNull().default(true),
+  detectDuplicatePhotos: boolean("detect_duplicate_photos").notNull().default(true),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
 
 // Developer enrollment — a CP enrolls a developer/landowner to list on Truvi.
 // The referring CP earns a 2% incentive on every transaction from that

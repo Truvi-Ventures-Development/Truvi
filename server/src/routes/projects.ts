@@ -6,12 +6,13 @@ import { getDb } from "../config/db";
 import { projects, units, leads, buyerCrmLeads, users, projectAssets, IProject } from "../db/schema";
 import { isValidId } from "../lib/ids";
 import { isApprovalEvidenceVerified } from "../lib/approvalEvidence";
-import { createProjectSchema, PROJECT_TYPE_VALUES } from "../lib/validations/inventory";
+import { createProjectSchema } from "../lib/validations/inventory";
 import { authenticate, requireRole, AuthedRequest } from "../middleware/auth";
 import { expireStaleLocks } from "../services/inventoryService";
-import { withoutPrivateProjectFields } from "../lib/projectPrivacy";
+import { withoutPremiumProjectInsights, withoutPrivateProjectFields } from "../lib/projectPrivacy";
 import { getPropertyAccessTier } from "../lib/propertyAccess";
-import { PROPERTY_AMENITIES, PROPERTY_CATEGORIES, PROPERTY_SHARED_FIELDS, filterPropertyDetails, getSubcategory, resolvePropertyCategoryId, validatePropertyDetails } from "../lib/propertySystem";
+import { filterPropertyDetails, getSubcategory, missingRequiredPropertyFields, resolvePropertyCategoryId, validatePropertyDetails } from "../lib/propertySystem";
+import { loadPropertyCatalog } from "../lib/propertyCatalogStore";
 import { notifyRole, NotificationType } from "../services/notificationService";
 import { enqueueRequirementMatchJob } from "../services/propertyRequirementMatching";
 
@@ -19,27 +20,10 @@ const router = Router();
 router.use(authenticate);
 
 // The same catalogue drives developer data entry and buyer field visibility.
-router.get("/property-catalog", (_req: AuthedRequest, res) => {
+router.get("/property-catalog", async (_req: AuthedRequest, res) => {
+  const catalog = await loadPropertyCatalog(getDb());
   res.json({
-    categories: PROPERTY_CATEGORIES,
-    sharedFields: PROPERTY_SHARED_FIELDS,
-    amenities: PROPERTY_AMENITIES,
-    accessTiers: [
-      { id: "GUEST", label: "Public listing", description: "Basic discovery information." },
-      { id: "REGISTERED", label: "Signed-in account", description: "Expanded project and unit facts." },
-      { id: "PREMIUM", label: "Buyer Pro", description: "Premium fields available to active Buyer Pro subscribers." },
-    ],
-    mediaGuidelines: {
-      projectPhotosMinimum: 3,
-      maximumImagesPerGallery: 30,
-      recommendedImagePixels: "1920 × 1080",
-      minimumImagePixels: "1200 × 800",
-      imageMaxBytes: 10 * 1024 * 1024,
-      brochureFormat: "PDF",
-      brochureMaxBytes: 20 * 1024 * 1024,
-      distinguishActualFromSample: true,
-    },
-    amenityStatuses: ["AVAILABLE", "NOT_AVAILABLE", "PLANNED", "UNDER_DEVELOPMENT", "CHARGEABLE", "UNVERIFIED"],
+    ...catalog,
   });
 });
 
@@ -53,6 +37,7 @@ router.get("/", async (req: AuthedRequest, res) => {
   }
 
   const db = getDb();
+  const catalog = await loadPropertyCatalog(db);
   const conditions =
     user.role === "DEVELOPER"
       ? [eq(projects.developerId, user.userId)]
@@ -122,7 +107,7 @@ router.get("/", async (req: AuthedRequest, res) => {
   const developerIds = [...new Set(rows.map((project) => project.developerId))];
   const developers = developerIds.length
     ? await db
-        .select({ _id: users._id, name: users.name, developerProfile: users.developerProfile })
+      .select({ _id: users._id, name: users.name, developerProfile: users.developerProfile })
         .from(users)
         .where(inArray(users._id, developerIds))
     : [];
@@ -148,16 +133,24 @@ router.get("/", async (req: AuthedRequest, res) => {
     );
 
     const privilegedProjectViewer = user.role === "ADMIN" || String(project.developerId) === user.userId;
-    const categoryId = resolvePropertyCategoryId(project.projectType, project.subcategory);
+    const categoryId = resolvePropertyCategoryId(project.projectType, project.subcategory, catalog);
     const propertyAccessTier = privilegedProjectViewer ? "PREMIUM" : accountPropertyTier;
     return {
-      ...withoutPrivateProjectFields(project, user, project.developerId),
+      ...withoutPrivateProjectFields(
+        withoutPremiumProjectInsights(project, privilegedProjectViewer || propertyAccessTier === "PREMIUM"),
+        user,
+        project.developerId,
+      ),
       propertyDetails: privilegedProjectViewer
         ? project.propertyDetails
-        : filterPropertyDetails(project.propertyDetails, categoryId, project.subcategory, propertyAccessTier),
+        : filterPropertyDetails(project.propertyDetails, categoryId, project.subcategory, propertyAccessTier, catalog),
       isVerified: project.isVerified === true &&
         (privilegedProjectViewer || isApprovalEvidenceVerified(project)),
-      developerId: developer,
+      developerId: developer ? {
+        _id: developer._id,
+        ...(privilegedProjectViewer ? { name: developer.name, developerProfile: developer.developerProfile } : {}),
+        companyName: developer.developerProfile?.companyName?.trim() || null,
+      } : null,
       unitCount: unitCountMap.get(String(project._id)) || 0,
       // The developer dashboard's project count includes Meta/call enquiries
       // managed in Buyer CRM as well as referral leads in the sales pipeline.
@@ -291,6 +284,7 @@ router.get("/:id", async (req: AuthedRequest, res) => {
   if (!isValidId(req.params.id)) return res.status(404).json({ error: "Project not found" });
 
   const db = getDb();
+  const catalog = await loadPropertyCatalog(db);
   const [project] = await db.select().from(projects).where(eq(projects._id, req.params.id));
   if (!project) return res.status(404).json({ error: "Project not found" });
 
@@ -333,23 +327,32 @@ router.get("/:id", async (req: AuthedRequest, res) => {
 
   const privilegedProjectViewer = userRole === "ADMIN" || isOwner;
   const propertyAccessTier = privilegedProjectViewer ? "PREMIUM" : await getPropertyAccessTier(db, req.user);
-  const categoryId = resolvePropertyCategoryId(project.projectType, project.subcategory);
+  const categoryId = resolvePropertyCategoryId(project.projectType, project.subcategory, catalog);
   res.json({
     project: {
-      ...withoutPrivateProjectFields(project, req.user, project.developerId),
+      ...withoutPrivateProjectFields(
+        withoutPremiumProjectInsights(project, privilegedProjectViewer || propertyAccessTier === "PREMIUM"),
+        req.user,
+        project.developerId,
+      ),
       propertyDetails: privilegedProjectViewer
         ? project.propertyDetails
-        : filterPropertyDetails(project.propertyDetails, categoryId, project.subcategory, propertyAccessTier),
+        : filterPropertyDetails(project.propertyDetails, categoryId, project.subcategory, propertyAccessTier, catalog),
       isVerified: project.isVerified === true &&
         (privilegedProjectViewer || isApprovalEvidenceVerified(project)),
-      developerId: developer || project.developerId,
+      developerId: developer ? {
+        _id: developer._id,
+        ...(privilegedProjectViewer ? { name: developer.name, developerProfile: developer.developerProfile } : {}),
+        companyName: developer.developerProfile?.companyName?.trim() || null,
+      } : project.developerId,
     },
     units: unitRows.map((unit) => ({
       ...unit,
+      priceHistory: privilegedProjectViewer || propertyAccessTier === "PREMIUM" ? unit.priceHistory : [],
       assets: unitAssetsById.get(String(unit._id)) ?? [],
       propertyDetails: privilegedProjectViewer
         ? unit.propertyDetails
-        : filterPropertyDetails(unit.propertyDetails, categoryId, project.subcategory, propertyAccessTier),
+        : filterPropertyDetails(unit.propertyDetails, categoryId, project.subcategory, propertyAccessTier, catalog),
     })),
   });
 });
@@ -371,7 +374,7 @@ const updateProjectSchema = z.object({
   masterPlanUrl: z.string().max(500).or(z.literal("")).nullable().optional(),
   description: z.string().min(10).optional(),
   commissionPercent: z.number().min(0).max(20).optional(),
-  projectType: z.enum(PROJECT_TYPE_VALUES).optional(),
+  projectType: z.string().trim().min(1).max(80).optional(),
   subcategory: z.string().trim().max(80).nullable().optional(),
   propertyDetails: z.record(z.string(), z.unknown()).nullable().optional(),
   possessionDate: z.string().datetime().or(z.literal("")).nullable().optional(),
@@ -449,7 +452,11 @@ router.patch("/:id", requireRole("DEVELOPER", "ADMIN"), async (req: AuthedReques
   const d = parsed.data;
   const nextProjectType = d.projectType ?? project.projectType;
   const nextSubcategory = d.subcategory === undefined ? project.subcategory : d.subcategory;
-  if (nextSubcategory && !getSubcategory(resolvePropertyCategoryId(nextProjectType), nextSubcategory)) {
+  const catalog = await loadPropertyCatalog(db);
+  if (d.projectType && !catalog.categories.some((category) => category.projectType === d.projectType)) {
+    return res.status(400).json({ error: "Choose a project category from the configured property catalogue." });
+  }
+  if (nextSubcategory && !getSubcategory(resolvePropertyCategoryId(nextProjectType, nextSubcategory, catalog), nextSubcategory, catalog)) {
     return res.status(400).json({ error: "Choose a subtype that belongs to this project category." });
   }
   const update: Record<string, unknown> = {};
@@ -551,13 +558,17 @@ router.patch("/:id", requireRole("DEVELOPER", "ADMIN"), async (req: AuthedReques
 router.post("/", requireRole("DEVELOPER", "ADMIN"), async (req: AuthedRequest, res) => {
   const parsed = createProjectSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: zodMessage(parsed.error), issues: parsed.error.flatten() });
-  if (parsed.data.subcategory && !getSubcategory(resolvePropertyCategoryId(parsed.data.projectType), parsed.data.subcategory)) {
+  const db = getDb();
+  const catalog = await loadPropertyCatalog(db);
+  if (parsed.data.projectType && !catalog.categories.some((category) => category.projectType === parsed.data.projectType)) {
+    return res.status(400).json({ error: "Choose a project category from the configured property catalogue." });
+  }
+  if (parsed.data.subcategory && !getSubcategory(resolvePropertyCategoryId(parsed.data.projectType, parsed.data.subcategory, catalog), parsed.data.subcategory, catalog)) {
     return res.status(400).json({ error: "Choose a subtype that belongs to this project category." });
   }
   const checkedDetails = validatePropertyDetails(parsed.data.propertyDetails);
   if (!checkedDetails.ok) return res.status(400).json({ error: checkedDetails.error });
 
-  const db = getDb();
   const { possessionDate, developerId: assignedDeveloperId, ...rest } = parsed.data;
 
   // Developers always create under their own account. Admins may optionally
@@ -579,6 +590,7 @@ router.post("/", requireRole("DEVELOPER", "ADMIN"), async (req: AuthedRequest, r
     .insert(projects)
     .values({
       ...rest,
+      projectType: rest.projectType as IProject["projectType"],
       propertyDetails: checkedDetails.value,
       possessionDate: possessionDate ? new Date(possessionDate) : undefined,
       brochureUrl: parsed.data.brochureUrl || undefined,
@@ -602,22 +614,63 @@ router.post("/", requireRole("DEVELOPER", "ADMIN"), async (req: AuthedRequest, r
  */
 async function missingForSubmission(project: IProject): Promise<string[]> {
   const db = getDb();
-  const [photos, [unit]] = await Promise.all([
+  const catalog = await loadPropertyCatalog(db);
+  const [photos, projectUnits] = await Promise.all([
     db
       .select({ _id: projectAssets._id })
       .from(projectAssets)
       .where(and(eq(projectAssets.projectId, project._id), isNull(projectAssets.unitId), inArray(projectAssets.category, ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"])))
       .limit(31),
-    db.select({ _id: units._id }).from(units).where(eq(units.projectId, project._id)).limit(1),
+    db.select({ _id: units._id, unitNumber: units.unitNumber, propertyDetails: units.propertyDetails })
+      .from(units).where(eq(units.projectId, project._id)),
   ]);
   const missing: string[] = [];
   if (!project.projectType) missing.push("Project type");
-  const categoryId = resolvePropertyCategoryId(project.projectType, project.subcategory);
+  const categoryId = resolvePropertyCategoryId(project.projectType, project.subcategory, catalog);
   const minPhotos = project.subcategory
-    ? getSubcategory(categoryId, project.subcategory)?.minProjectPhotos ?? 3
+    ? getSubcategory(categoryId, project.subcategory, catalog)?.minProjectPhotos ?? catalog.mediaGuidelines.projectPhotosMinimum
     : 1; // Legacy projects retain the original one-photo submission rule.
   if (photos.length < minPhotos) missing.push(`At least ${minPhotos} project photos (${photos.length} uploaded)`);
-  if (!unit && !(project.totalUnits && project.totalUnits > 0)) missing.push("Inventory (add units or the total plots/units)");
+  if (!projectUnits.length && !(project.totalUnits && project.totalUnits > 0)) missing.push("Inventory (add units or the total plots/units)");
+
+  const requiredProjectFields = missingRequiredPropertyFields(project.propertyDetails, categoryId, project.subcategory, "PROJECT", catalog);
+  if (requiredProjectFields.length) missing.push(`Required project facts: ${requiredProjectFields.join(", ")}`);
+
+  if (projectUnits.length) {
+    const subcategory = getSubcategory(categoryId, project.subcategory, catalog);
+    const minUnitPhotos = subcategory?.minUnitPhotos ?? 0;
+    const unitIds = projectUnits.map((unit) => unit._id);
+    const unitPhotoRows = minUnitPhotos > 0 && unitIds.length
+      ? await db.select({ unitId: projectAssets.unitId })
+          .from(projectAssets)
+          .where(and(
+            eq(projectAssets.projectId, project._id),
+            inArray(projectAssets.unitId, unitIds),
+            inArray(projectAssets.category, ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"]),
+          ))
+      : [];
+    const unitPhotoCounts = new Map<string, number>();
+    for (const photo of unitPhotoRows) {
+      if (photo.unitId) unitPhotoCounts.set(String(photo.unitId), (unitPhotoCounts.get(String(photo.unitId)) ?? 0) + 1);
+    }
+    const missingUnitPhotos: string[] = [];
+    const missingUnitFacts: string[] = [];
+    for (const unit of projectUnits) {
+      const label = unit.unitNumber?.trim() || String(unit._id).slice(0, 8);
+      const count = unitPhotoCounts.get(String(unit._id)) ?? 0;
+      if (count < minUnitPhotos) missingUnitPhotos.push(`${label} (${count}/${minUnitPhotos})`);
+      const facts = missingRequiredPropertyFields(unit.propertyDetails, categoryId, project.subcategory, "UNIT", catalog);
+      if (facts.length) missingUnitFacts.push(`${label}: ${facts.join(", ")}`);
+    }
+    if (missingUnitPhotos.length) {
+      const sample = missingUnitPhotos.slice(0, 3).join(", ");
+      missing.push(`Unit photos below minimum: ${sample}${missingUnitPhotos.length > 3 ? ` and ${missingUnitPhotos.length - 3} more` : ""}`);
+    }
+    if (missingUnitFacts.length) {
+      const sample = missingUnitFacts.slice(0, 3).join("; ");
+      missing.push(`Required unit facts: ${sample}${missingUnitFacts.length > 3 ? ` and ${missingUnitFacts.length - 3} more` : ""}`);
+    }
+  }
   return missing;
 }
 

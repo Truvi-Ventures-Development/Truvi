@@ -69,6 +69,7 @@ export function emitUnitUpdate(projectId: string, unit: unknown) {
       const raw = unit && typeof unit === "object" ? unit as Record<string, unknown> : {};
       const safeUnit = { ...raw };
       delete safeUnit.lockedByCPId;
+      delete safeUnit.priceHistory;
       // Detailed attributes are tier-gated by the HTTP APIs. Realtime events
       // carry availability/plan markers only, never bypassing that policy.
       delete safeUnit.propertyDetails;

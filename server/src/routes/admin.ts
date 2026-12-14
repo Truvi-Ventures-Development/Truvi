@@ -59,6 +59,8 @@ import { runLifecycleReminders } from "../services/lifecycleEmails";
 import { getPartnersSummary, getCpWallet, getPartnerDetail, accrueDeveloperCommissions } from "../services/commissionLedger";
 import { normalizePhone, isAiSensyEnabled, isWhatsAppEnabled } from "../services/whatsappService";
 import { sendLeadAlert } from "../services/leadAlertService";
+import { loadPropertyCatalog, savePropertyCatalog } from "../lib/propertyCatalogStore";
+import type { PropertyCatalog } from "../lib/propertySystem";
 
 const router = Router();
 router.use(authenticate);
@@ -1828,6 +1830,115 @@ router.patch("/settings", requireRole("ADMIN"), async (req: AuthedRequest, res) 
   const [saved] = await db.update(platformSettings).set(update).where(eq(platformSettings._id, current._id)).returning();
   void logAudit({ userId: req.user!.userId, action: "settings.update", resourceType: "settings", metadata: { fields: Object.keys(d) } });
   res.json(settingsResponse(saved, true));
+});
+
+const propertyFieldSchema = z.object({
+  key: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/),
+  label: z.string().trim().min(1).max(120),
+  scope: z.enum(["PROJECT", "UNIT"]),
+  type: z.enum(["text", "textarea", "number", "boolean", "date", "select"]),
+  required: z.boolean().optional(),
+  unit: z.string().max(40).optional(),
+  options: z.array(z.string().max(100)).max(100).optional(),
+  access: z.enum(["GUEST", "REGISTERED", "PREMIUM"]),
+  group: z.string().trim().min(1).max(100),
+});
+const amenitySchema = z.object({
+  id: z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,79}$/),
+  label: z.string().trim().min(1).max(120),
+  group: z.string().trim().min(1).max(100),
+  statuses: z.array(z.string().max(40)).max(20),
+});
+const propertyCatalogSchema: z.ZodType<PropertyCatalog> = z.object({
+  categories: z.array(z.object({
+    id: z.string().regex(/^[A-Z][A-Z0-9_]{0,79}$/),
+    label: z.string().trim().min(1).max(100),
+    projectType: z.string().trim().min(1).max(80),
+    notes: z.string().max(500).optional(),
+    subcategories: z.array(z.object({
+      id: z.string().regex(/^[A-Z][A-Z0-9_]{0,79}$/),
+      label: z.string().trim().min(1).max(100),
+      minProjectPhotos: z.number().int().min(1).max(30),
+      minUnitPhotos: z.number().int().min(0).max(30),
+      fields: z.array(propertyFieldSchema).max(500),
+    })).max(100),
+  })).min(1).max(30),
+  sharedFields: z.array(propertyFieldSchema).max(500),
+  amenities: z.array(amenitySchema).max(300),
+  commercialAmenities: z.array(amenitySchema).max(300),
+  accessTiers: z.array(z.object({
+    id: z.enum(["GUEST", "REGISTERED", "PREMIUM"]),
+    label: z.string().trim().min(1).max(80),
+    description: z.string().trim().max(300),
+  })).length(3),
+  accessMatrix: z.object({
+    GUEST: z.array(z.string().max(160)).max(100),
+    REGISTERED: z.array(z.string().max(160)).max(100),
+    PREMIUM: z.array(z.string().max(160)).max(100),
+  }),
+  mediaGuidelines: z.object({
+    projectPhotosMinimum: z.number().int().min(1).max(30),
+    maximumImagesPerGallery: z.number().int().min(1).max(100),
+    recommendedImagePixels: z.string().max(40),
+    minimumImagePixels: z.string().max(40),
+    minimumImageWidth: z.number().int().min(1).max(10000),
+    minimumImageHeight: z.number().int().min(1).max(10000),
+    imageMaxBytes: z.number().int().min(100_000).max(50 * 1024 * 1024),
+    brochureFormat: z.string().max(20),
+    brochureMaxBytes: z.number().int().min(100_000).max(50 * 1024 * 1024),
+    distinguishActualFromSample: z.boolean(),
+    generateCropVariants: z.boolean(),
+    detectDuplicatePhotos: z.boolean(),
+  }),
+  amenityStatuses: z.array(z.string().trim().min(1).max(40)).min(1).max(30),
+});
+
+router.get("/property-catalog", requireRole("ADMIN"), async (_req, res) => {
+  res.json({ catalog: await loadPropertyCatalog(getDb()) });
+});
+
+router.put("/property-catalog", requireRole("ADMIN"), async (req: AuthedRequest, res) => {
+  const parsed = propertyCatalogSchema.safeParse(req.body?.catalog);
+  if (!parsed.success) return res.status(400).json({ error: zodMessage(parsed.error), issues: parsed.error.flatten() });
+  const catalog = parsed.data;
+  if (JSON.stringify(catalog).length > 1_500_000) {
+    return res.status(413).json({ error: "The property catalogue is too large to save." });
+  }
+  const duplicateCategory = catalog.categories.find((category, index) => catalog.categories.findIndex((item) => item.id === category.id) !== index);
+  if (duplicateCategory) return res.status(400).json({ error: `Duplicate category id: ${duplicateCategory.id}` });
+  const duplicateProjectType = catalog.categories.find((category, index) => catalog.categories.findIndex((item) => item.projectType === category.projectType) !== index);
+  if (duplicateProjectType) return res.status(400).json({ error: `Project type ${duplicateProjectType.projectType} is assigned to more than one category.` });
+  const duplicateSubcategory = catalog.categories.flatMap((category) => category.subcategories.map((subcategory) => ({ category, subcategory })))
+    .find(({ subcategory }, index, all) => all.findIndex((item) => item.subcategory.id === subcategory.id) !== index);
+  if (duplicateSubcategory) return res.status(400).json({ error: `Duplicate subtype id: ${duplicateSubcategory.subcategory.id}` });
+  if (catalog.commercialAmenities.length && !catalog.categories.some((category) => category.id === "COMMERCIAL")) {
+    return res.status(400).json({ error: "Add a COMMERCIAL category before saving commercial amenities." });
+  }
+  if (new Set(catalog.accessTiers.map((tier) => tier.id)).size !== 3) {
+    return res.status(400).json({ error: "Access tiers must include GUEST, REGISTERED, and PREMIUM exactly once." });
+  }
+  if (new Set(catalog.amenityStatuses).size !== catalog.amenityStatuses.length) {
+    return res.status(400).json({ error: "Amenity status values must be unique." });
+  }
+  const duplicateFieldIn = (fields: PropertyCatalog["sharedFields"]) => fields.find((field, index) =>
+    fields.findIndex((item) => item.key === field.key && item.scope === field.scope) !== index,
+  );
+  const duplicateSharedField = duplicateFieldIn(catalog.sharedFields);
+  if (duplicateSharedField) return res.status(400).json({ error: `Duplicate shared field: ${duplicateSharedField.key}` });
+  for (const category of catalog.categories) {
+    for (const subcategory of category.subcategories) {
+      const duplicate = duplicateFieldIn(subcategory.fields);
+      if (duplicate) return res.status(400).json({ error: `Duplicate field ${duplicate.key} in ${subcategory.label}.` });
+    }
+  }
+  for (const [label, amenities] of [["residential", catalog.amenities], ["commercial", catalog.commercialAmenities]] as const) {
+    const duplicate = amenities.find((amenity, index) => amenities.findIndex((item) => item.id === amenity.id) !== index);
+    if (duplicate) return res.status(400).json({ error: `Duplicate ${label} amenity id: ${duplicate.id}` });
+  }
+  const db = getDb();
+  const saved = await savePropertyCatalog(db, catalog);
+  void logAudit({ userId: req.user!.userId, action: "property_catalog.update", resourceType: "property_catalog", metadata: { categories: catalog.categories.length, sharedFields: catalog.sharedFields.length } });
+  res.json({ catalog: saved });
 });
 
 // POST /api/admin/settings/lead-alert/test — sends a sample "New Lead Received"

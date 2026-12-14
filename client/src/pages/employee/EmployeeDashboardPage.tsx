@@ -596,12 +596,13 @@ export default function EmployeeDashboardPage() {
   }, [tab, canSubmitProjects]);
 
   async function uploadProjectGalleryPhoto(projectId: string, file: File) {
-    if (!file.type.startsWith("image/") || file.size > 12 * 1024 * 1024) {
-      throw new Error("Choose an image file up to 12 MB.");
+    if (!file.type.startsWith("image/")) {
+      throw new Error("Choose an image file.");
     }
     const form = new FormData();
     form.append("file", file);
     form.append("category", "GALLERY_IMAGE");
+    form.append("mediaSource", "ACTUAL");
     form.append("title", file.name.replace(/\.[^.]+$/, "") || "Project cover photo");
     await api.post("/presentation/" + projectId + "/assets", form, {
       headers: { "Content-Type": "multipart/form-data" },

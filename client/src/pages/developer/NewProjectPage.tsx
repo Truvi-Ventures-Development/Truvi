@@ -115,6 +115,16 @@ interface PropertyCatalogue {
   categories: Array<{ id: string; label: string; projectType: string; subcategories: CatalogueSubcategory[]; notes?: string }>;
   sharedFields: CatalogueField[];
   amenities: Array<{ id: string; label: string; group: string; statuses: string[] }>;
+  commercialAmenities?: Array<{ id: string; label: string; group: string; statuses: string[] }>;
+  mediaGuidelines?: {
+    projectPhotosMinimum: number;
+    maximumImagesPerGallery: number;
+    imageMaxBytes: number;
+    imageMaxBytes: number;
+    minimumImageWidth: number;
+    minimumImageHeight: number;
+    brochureMaxBytes: number;
+  };
 }
 
 /** Auto-save draft per user account so leaving the page never loses progress */
@@ -144,6 +154,7 @@ export default function NewProjectPage() {
   const [developers, setDevelopers] = useState<DeveloperOption[]>([]);
   const [catalogue, setCatalogue] = useState<PropertyCatalogue | null>(null);
   const [photos, setPhotos] = useState<File[]>([]);
+  const [photoSource, setPhotoSource] = useState<"ACTUAL" | "SAMPLE">("ACTUAL");
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -249,6 +260,7 @@ export default function NewProjectPage() {
             fd.append("file", file);
             fd.append("category", isVideo ? "GALLERY_VIDEO" : "GALLERY_IMAGE");
             fd.append("title", file.name.replace(/\.[^.]+$/, "") || (isVideo ? "Project video" : "Project photo"));
+            fd.append("mediaSource", photoSource);
             await api.post(`/presentation/${data.project._id}/assets`, fd, {
               headers: { "Content-Type": "multipart/form-data" },
             });
@@ -287,6 +299,9 @@ export default function NewProjectPage() {
       ? catalogue?.categories.find((category) => category.id === "RESIDENTIAL")
       : undefined);
   const selectedSubcategory = selectedCategory?.subcategories.find((subcategory) => subcategory.id === form.subcategory);
+  const availableAmenities = selectedCategory?.id === "COMMERCIAL"
+    ? catalogue?.commercialAmenities ?? catalogue?.amenities ?? []
+    : catalogue?.amenities ?? [];
   const propertyFields = [...(catalogue?.sharedFields ?? []), ...(selectedSubcategory?.fields ?? [])]
     .filter((field, index, fields) => field.scope === "PROJECT" && field.key !== "amenities" && fields.findIndex((item) => item.key === field.key) === index);
   const propertyFieldGroups = [...new Set(propertyFields.map((field) => field.group))];
@@ -465,12 +480,12 @@ export default function NewProjectPage() {
                         <div className="grid gap-3 sm:grid-cols-2">{propertyFields.filter((field) => field.group === group).map(renderPropertyField)}</div>
                       </div>
                     ))}
-                    {catalogue?.amenities?.length ? (
+                    {availableAmenities.length ? (
                       <details className="rounded-xl border border-white/10 bg-background/30 p-3">
                         <summary className="cursor-pointer text-xs font-semibold text-foreground">Amenities and delivery status</summary>
                         <p className="mt-2 text-[11px] text-muted-foreground">Choose only amenities the project provides. Mark planned or chargeable items accurately.</p>
                         <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                          {catalogue.amenities.map((amenity) => {
+                          {availableAmenities.map((amenity) => {
                             const current = amenityDetails[amenity.id];
                             return <div key={amenity.id} className="grid grid-cols-[1fr_160px] items-center gap-2 rounded-lg border border-white/10 p-2">
                               <span className="text-xs text-foreground">{amenity.label}<span className="block text-[10px] text-muted-foreground">{amenity.group}</span></span>
@@ -838,10 +853,18 @@ export default function NewProjectPage() {
                     7. Project Photos &amp; Walkthrough Videos
                   </h2>
                   <p className="text-xs text-muted-foreground">
-                    High-definition exterior, landscape, and layout visuals (Max 50 MB per file)
+                    Upload photos at least {catalogue?.mediaGuidelines?.minimumImageWidth ?? 1200} × {catalogue?.mediaGuidelines?.minimumImageHeight ?? 800} pixels. Add {selectedSubcategory?.minProjectPhotos ?? catalogue?.mediaGuidelines?.projectPhotosMinimum ?? 3} or more project photos.
                   </p>
                 </div>
               </div>
+
+              <label className="mt-4 block max-w-xs text-xs font-medium text-white/70">
+                Photo and render disclosure
+                <select value={photoSource} onChange={(event) => setPhotoSource(event.target.value as "ACTUAL" | "SAMPLE")} className="mt-1.5 h-10 w-full rounded-xl border border-white/15 bg-background/80 px-3 text-sm text-white">
+                  <option value="ACTUAL">Actual site / property photo</option>
+                  <option value="SAMPLE">Sample / CGI / illustrative visual</option>
+                </select>
+              </label>
 
               {/* Upload Dropzone */}
               <label className="group flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-white/15 bg-white/[0.015] p-6 text-center transition hover:border-sky-400/50 hover:bg-sky-500/[0.03]">
@@ -852,7 +875,7 @@ export default function NewProjectPage() {
                   Click to browse or drag photos &amp; videos here
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground">
-                  Supports JPG, PNG, WEBP, and MP4 up to 50 MB each. First photo becomes the listing cover.
+                  Supports JPG, PNG, WEBP, and MP4. Photo uploads must meet the minimum resolution shown above.
                 </p>
                 <span className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-card/80 px-4 py-2 text-xs font-semibold text-white group-hover:border-sky-400 transition">
                   + Choose Photos &amp; Videos
@@ -864,10 +887,16 @@ export default function NewProjectPage() {
                   className="hidden"
                   onChange={(e) => {
                     const picked = Array.from(e.target.files ?? []);
-                    const tooBig = picked.filter((f) => f.size > 50 * 1024 * 1024);
-                    const ok = picked.filter((f) => f.size <= 50 * 1024 * 1024);
-                    if (tooBig.length) toast.error(`${tooBig.length} file(s) skipped — over 50 MB`);
-                    if (ok.length) setPhotos((prev) => [...prev, ...ok]);
+                    const imageLimit = catalogue?.mediaGuidelines?.imageMaxBytes ?? 10 * 1024 * 1024;
+                    const tooBig = picked.filter((f) => f.size > (f.type.startsWith("image/") ? imageLimit : 50 * 1024 * 1024));
+                    const sizeOk = picked.filter((f) => f.size <= (f.type.startsWith("image/") ? imageLimit : 50 * 1024 * 1024));
+                    if (tooBig.length) toast.error(`${tooBig.length} file(s) skipped — image limit ${Math.round(imageLimit / (1024 * 1024))} MB, video limit 50 MB`);
+                    if (sizeOk.length) setPhotos((prev) => {
+                      const max = catalogue?.mediaGuidelines?.maximumImagesPerGallery ?? 30;
+                      const remaining = Math.max(0, max - prev.length);
+                      if (sizeOk.length > remaining) toast.error(`You can add up to ${max} project visual assets.`);
+                      return [...prev, ...sizeOk.slice(0, remaining)];
+                    });
                     e.target.value = "";
                   }}
                 />

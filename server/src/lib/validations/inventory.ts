@@ -33,7 +33,9 @@ export const createProjectSchema = z.object({
     })
     .optional(),
   commissionPercent: z.number().min(0).max(20).default(3),
-  projectType: z.enum(PROJECT_TYPE_VALUES).optional(),
+  // The admin-managed property catalogue can add future sectors without a
+  // destructive schema migration; routes validate this against that catalogue.
+  projectType: z.string().trim().min(1).max(80).optional(),
   subcategory: z.string().trim().max(80).optional(),
   propertyDetails: z.record(z.string(), z.unknown()).optional(),
   brochureUrl: z.string().url().optional().or(z.literal("")),

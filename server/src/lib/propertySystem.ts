@@ -19,6 +19,39 @@ export interface PropertyFieldDefinition {
   group: string;
 }
 
+export interface PropertyAmenityDefinition {
+  id: string;
+  label: string;
+  group: string;
+  statuses: string[];
+}
+
+export interface PropertyMediaGuidelines {
+  projectPhotosMinimum: number;
+  maximumImagesPerGallery: number;
+  recommendedImagePixels: string;
+  minimumImagePixels: string;
+  minimumImageWidth: number;
+  minimumImageHeight: number;
+  imageMaxBytes: number;
+  brochureFormat: string;
+  brochureMaxBytes: number;
+  distinguishActualFromSample: boolean;
+  generateCropVariants: boolean;
+  detectDuplicatePhotos: boolean;
+}
+
+export interface PropertyCatalog {
+  categories: PropertyCategory[];
+  sharedFields: PropertyFieldDefinition[];
+  amenities: PropertyAmenityDefinition[];
+  commercialAmenities: PropertyAmenityDefinition[];
+  accessTiers: Array<{ id: PropertyAccessTier; label: string; description: string }>;
+  accessMatrix: Record<PropertyAccessTier, string[]>;
+  mediaGuidelines: PropertyMediaGuidelines;
+  amenityStatuses: string[];
+}
+
 export interface PropertySubcategory {
   id: string;
   label: string;
@@ -108,20 +141,101 @@ const commercialSubtypes = [
   ["CO_WORKING", "Co-working Spaces"], ["FOOD_COURTS", "Food Courts"], ["COMMERCIAL_FLOORS", "Commercial Floors"],
   ["COMMERCIAL_BUILDINGS", "Commercial Buildings"],
 ];
+// Seventeen shared commercial inventory fields; each subtype adds a distinct
+// set below. Sale, rent and lease values have separate fields so their units
+// are never conflated in filters, exports, or buyer comparisons.
 const commercialFields = [
-  f("commercialUse", "Permitted commercial use", "UNIT", "text", undefined, "GUEST"),
-  f("floor", "Floor", "UNIT", "number"), f("carpetArea", "Carpet area", "UNIT", "number", undefined, "REGISTERED", "sq ft"),
-  f("builtUpArea", "Built-up area", "UNIT", "number", undefined, "REGISTERED", "sq ft"),
-  f("frontage", "Frontage", "UNIT", "number", undefined, "REGISTERED", "ft"),
-  f("powerLoad", "Power load", "UNIT", "text"), f("parking", "Parking spaces", "UNIT", "number"),
-  f("furnishing", "Furnishing / fit-out", "UNIT", "select", ["Warm shell", "Bare shell", "Fitted", "Furnished"]),
+  f("commercialUse", "Permitted commercial use", "UNIT", "select", ["Office", "Retail", "Food & beverage", "Showroom", "Co-working", "Mixed commercial", "Other"], "GUEST", undefined, "Commercial use"),
+  f("floor", "Floor", "UNIT", "number", undefined, "GUEST", undefined, "Space & fit-out"),
+  f("carpetArea", "Carpet area", "UNIT", "number", undefined, "GUEST", "sq ft", "Space & fit-out"),
+  f("builtUpArea", "Built-up area", "UNIT", "number", undefined, "REGISTERED", "sq ft", "Space & fit-out"),
+  f("frontage", "Frontage", "UNIT", "number", undefined, "REGISTERED", "ft", "Space & fit-out"),
+  f("powerLoad", "Sanctioned power load", "UNIT", "number", undefined, "REGISTERED", "kW", "Building services"),
+  f("parking", "Parking spaces", "UNIT", "number", undefined, "GUEST", undefined, "Building services"),
+  f("furnishing", "Furnishing / fit-out", "UNIT", "select", ["Warm shell", "Bare shell", "Fitted", "Furnished"], "REGISTERED", undefined, "Space & fit-out"),
   f("transactionType", "Transaction", "UNIT", "select", ["Sale", "Rent", "Lease", "Service / Membership"], "GUEST", undefined, "Commercial terms"),
-  f("priceBasis", "Price basis", "UNIT", "select", ["Total", "Per sq ft", "Per month", "Per year"], "REGISTERED", undefined, "Commercial terms"),
-  f("securityDeposit", "Security deposit", "UNIT", "number", undefined, "PREMIUM", undefined, "Commercial terms"),
-  f("leaseTerm", "Lease term", "UNIT", "text", undefined, "REGISTERED", undefined, "Commercial terms"),
-  f("maintenanceCharges", "Maintenance charges", "UNIT", "number", undefined, "REGISTERED", undefined, "Commercial terms"),
-  f("negotiable", "Price negotiable", "UNIT", "boolean", undefined, "GUEST", undefined, "Commercial terms"),
+  f("salePrice", "Sale price", "UNIT", "number", undefined, "GUEST", "INR", "Commercial terms"),
+  f("monthlyRent", "Monthly rent", "UNIT", "number", undefined, "GUEST", "INR / month", "Commercial terms"),
+  f("annualLeasePrice", "Annual lease price", "UNIT", "number", undefined, "REGISTERED", "INR / year", "Commercial terms"),
+  f("priceBasis", "Price basis", "UNIT", "select", ["Total", "Per sq ft", "Per month", "Per year", "Per seat", "Per desk"], "GUEST", undefined, "Commercial terms"),
+  f("securityDeposit", "Security deposit", "UNIT", "number", undefined, "REGISTERED", "INR", "Commercial terms"),
+  f("leaseTermMonths", "Lease term", "UNIT", "number", undefined, "REGISTERED", "months", "Commercial terms"),
+  f("lockInMonths", "Lock-in period", "UNIT", "number", undefined, "PREMIUM", "months", "Commercial terms"),
+  f("rentEscalationPercent", "Annual rent escalation", "UNIT", "number", undefined, "PREMIUM", "%", "Commercial terms"),
 ];
+
+const commercialSubtypeFields: Record<string, PropertyFieldDefinition[]> = {
+  OFFICE_SPACES: [
+    f("officeBuildingGrade", "Building grade", "PROJECT", "select", ["A", "A+", "B", "Other"]),
+    f("floorPlateArea", "Floor-plate area", "PROJECT", "number", undefined, "REGISTERED", "sq ft"),
+    f("cabinCount", "Cabins", "UNIT", "number"), f("conferenceRoomCount", "Conference rooms", "UNIT", "number"),
+    f("receptionArea", "Reception area", "UNIT", "boolean"), f("serverRoom", "Dedicated server room", "UNIT", "boolean"),
+    f("fitoutGrade", "Fit-out grade", "UNIT", "select", ["Shell", "Standard", "Premium"]),
+    f("officeOccupancyCertificate", "Occupancy certificate", "PROJECT", "select", ["Available", "Applied", "Not available"]),
+  ],
+  IT_PARKS: [
+    f("itParkGrade", "IT park grade", "PROJECT", "select", ["A", "A+", "SEZ", "Other"]),
+    f("raisedFlooring", "Raised flooring", "UNIT", "boolean"), f("powerRedundancy", "Power redundancy", "PROJECT", "text"),
+    f("fiberProviders", "Fiber providers", "PROJECT", "textarea"), f("dataCenterReady", "Data-centre ready", "UNIT", "boolean"),
+    f("parkingRatio", "Parking ratio", "PROJECT", "text"), f("itParkCertification", "Campus certifications", "PROJECT", "textarea"),
+    f("itParkTenantProfile", "Target tenant profile", "PROJECT", "textarea"),
+  ],
+  RETAIL_SHOPS: [
+    f("shopFrontWidth", "Shop-front width", "UNIT", "number", undefined, "REGISTERED", "ft"),
+    f("shopFootfallBand", "Nearby footfall", "PROJECT", "select", ["Low", "Medium", "High", "Not measured"]),
+    f("anchorTenantDistance", "Distance to anchor tenant", "UNIT", "number", undefined, "PREMIUM", "m"),
+    f("shopSignageRights", "Signage rights", "UNIT", "boolean"), f("foodUsePermitted", "Food use permitted", "UNIT", "boolean"),
+    f("shopExhaustAvailable", "Exhaust provision", "UNIT", "boolean"), f("shopPosition", "Shop position", "UNIT", "select", ["Corner", "Inline", "Atrium", "Street-facing"]),
+    f("shopOperatingHours", "Operating hours", "PROJECT", "text"),
+  ],
+  SHOPPING_MALLS: [
+    f("mallLeasableArea", "Gross leasable area", "PROJECT", "number", undefined, "REGISTERED", "sq ft"),
+    f("mallAnchorCount", "Anchor tenants", "PROJECT", "number"), f("mallOccupancyPercent", "Occupancy", "PROJECT", "number", undefined, "PREMIUM", "%"),
+    f("mallMonthlyFootfall", "Monthly footfall", "PROJECT", "number", undefined, "PREMIUM"), f("mallEscalators", "Escalators", "PROJECT", "number"),
+    f("mallLoadingDocks", "Loading docks", "PROJECT", "number"), f("mallOperatingHours", "Operating hours", "PROJECT", "text"),
+    f("mallCommonAreaCharge", "Common-area charge basis", "PROJECT", "text"),
+  ],
+  SHOWROOMS: [
+    f("showroomDisplayFrontage", "Display frontage", "UNIT", "number", undefined, "REGISTERED", "ft"),
+    f("showroomDoubleHeight", "Double-height space", "UNIT", "boolean"), f("showroomRoadVisibility", "Road visibility", "UNIT", "select", ["High", "Medium", "Low"]),
+    f("serviceBayCount", "Service bays", "UNIT", "number"), f("showroomSignageRights", "Signage rights", "UNIT", "boolean"),
+    f("vehicleDisplayCapacity", "Vehicle display capacity", "UNIT", "number"), f("showroomLoadingAccess", "Loading access", "UNIT", "boolean"),
+    f("showroomPowerCapacity", "Power capacity", "UNIT", "number", undefined, "REGISTERED", "kW"),
+  ],
+  BUSINESS_PARKS: [
+    f("businessParkCampusArea", "Campus area", "PROJECT", "number", undefined, "GUEST", "acres"),
+    f("businessParkFloorPlates", "Floor plates", "PROJECT", "number"), f("businessParkGrade", "Building grade", "PROJECT", "select", ["A", "A+", "B", "Other"]),
+    f("meetingRoomCount", "Shared meeting rooms", "PROJECT", "number"), f("shuttleConnectivity", "Shuttle connectivity", "PROJECT", "boolean"),
+    f("cafeteriaCapacity", "Cafeteria capacity", "PROJECT", "number"), f("conferenceCentre", "Conference centre", "PROJECT", "boolean"),
+    f("businessParkEnergyRating", "Energy certification", "PROJECT", "text"),
+  ],
+  CO_WORKING: [
+    f("coworkingSeatCount", "Total seats", "PROJECT", "number", undefined, "GUEST"),
+    f("dedicatedDeskCount", "Dedicated desks", "UNIT", "number"), f("privateOfficeCount", "Private offices", "UNIT", "number"),
+    f("meetingRoomHours", "Meeting-room hours included", "UNIT", "number", undefined, "REGISTERED", "hours / month"),
+    f("hotDeskAccess", "Hot-desk access", "UNIT", "boolean"), f("internetSpeedMbps", "Internet speed", "PROJECT", "number", undefined, "REGISTERED", "Mbps"),
+    f("accessHours", "Member access hours", "PROJECT", "text"), f("coworkingCommunityEvents", "Community events", "PROJECT", "boolean"),
+  ],
+  FOOD_COURTS: [
+    f("foodCourtSeatCount", "Dedicated seating capacity", "PROJECT", "number"),
+    f("exhaustDuct", "Commercial exhaust duct", "UNIT", "boolean"), f("greaseTrap", "Grease trap", "UNIT", "boolean"),
+    f("gasPipeline", "Gas pipeline", "UNIT", "boolean"), f("foodCourtPosition", "Position", "UNIT", "select", ["Food court", "High street", "Drive-through"]),
+    f("deliveryPickupZone", "Delivery pickup zone", "PROJECT", "boolean"), f("foodCourtOperatingHours", "Operating hours", "PROJECT", "text"),
+  ],
+  COMMERCIAL_FLOORS: [
+    f("commercialFloorArea", "Floor area", "PROJECT", "number", undefined, "GUEST", "sq ft"),
+    f("floorPlateShape", "Floor-plate layout", "PROJECT", "select", ["Open", "L-shaped", "Multiple units", "Other"]),
+    f("divisibleUnitCount", "Divisible units", "PROJECT", "number"), f("liftLobbyAccess", "Lift-lobby access", "UNIT", "boolean"),
+    f("serviceCore", "Service core", "PROJECT", "textarea"), f("ceilingHeight", "Clear ceiling height", "UNIT", "number", undefined, "REGISTERED", "ft"),
+    f("tenantFitoutPeriodDays", "Tenant fit-out period", "UNIT", "number", undefined, "REGISTERED", "days"),
+  ],
+  COMMERCIAL_BUILDINGS: [
+    f("commercialBuildingArea", "Total building area", "PROJECT", "number", undefined, "GUEST", "sq ft"),
+    f("commercialBuildingFloors", "Number of floors", "PROJECT", "number"), f("tenantCapacity", "Tenant capacity", "PROJECT", "number"),
+    f("liftCount", "Passenger lifts", "PROJECT", "number"), f("commercialFireNoc", "Fire NOC status", "PROJECT", "select", ["Available", "Applied", "Not available"]),
+    f("commercialBuildingGrade", "Building grade", "PROJECT", "select", ["A", "A+", "B", "Other"]), f("loadingDockCount", "Loading docks", "PROJECT", "number"),
+  ],
+};
 
 const genericCategory = (
   id: string, label: string, projectType: string, subtypeNames: Array<[string, string]>, note?: string,
@@ -141,7 +255,7 @@ const genericCategory = (
 
 export const PROPERTY_CATEGORIES: PropertyCategory[] = [
   residential,
-  { id: "COMMERCIAL", label: "Commercial", projectType: "COMMERCIAL", subcategories: commercialSubtypes.map(([id, label]) => ({ id, label, minProjectPhotos: 3, minUnitPhotos: 5, fields: commercialFields })) },
+  { id: "COMMERCIAL", label: "Commercial", projectType: "COMMERCIAL", subcategories: commercialSubtypes.map(([id, label]) => ({ id, label, minProjectPhotos: 3, minUnitPhotos: 5, fields: [...commercialFields, ...(commercialSubtypeFields[id] ?? [])] })) },
   genericCategory("INDUSTRIAL", "Industrial", "INDUSTRIAL", [["INDUSTRIAL_SITE", "Industrial site / facility"]], "Industrial subtype detail was unavailable in the source conversation; add the specific subtype and attributes through custom property fields."),
   genericCategory("INSTITUTIONAL", "Institutional", "INSTITUTIONAL", [["INSTITUTIONAL_SITE", "Institutional property"]], "Institutional subtype detail was unavailable in the source conversation; the metadata model accepts additional fields."),
   genericCategory("HOSPITALITY", "Hospitality", "HOSPITALITY", [["HOSPITALITY_PROPERTY", "Hospitality property"]], "Hospitality subtype detail was unavailable in the source conversation; the metadata model accepts additional fields."),
@@ -165,6 +279,61 @@ export const PROPERTY_SHARED_FIELDS: PropertyFieldDefinition[] = [
   f("priceRangeTo", "Price up to", "PROJECT", "number", undefined, "REGISTERED", "INR", "Pricing"),
   f("priceBasis", "Price basis / rate unit", "PROJECT", "text", undefined, "GUEST", undefined, "Pricing"),
   f("paymentPlan", "Payment plan", "PROJECT", "textarea", undefined, "REGISTERED", undefined, "Pricing"),
+  // Project-wide shared facts (the first 14 definitions above are retained
+  // for compatibility with existing drafts and older clients).
+  f("developmentModel", "Development model", "PROJECT", "select", ["New development", "Ready property", "Phased development", "Redevelopment"], "GUEST", undefined, "Project identity"),
+  f("developerLegalName", "Listed company / legal entity", "PROJECT", "text", undefined, "GUEST", undefined, "Project identity"),
+  f("landParcelCount", "Number of land parcels", "PROJECT", "number", undefined, "REGISTERED", undefined, "Project scale"),
+  f("siteAreaSqm", "Site area", "PROJECT", "number", undefined, "REGISTERED", "sq m", "Project scale"),
+  f("planningZone", "Planning zone / land-use zone", "PROJECT", "text", undefined, "REGISTERED", undefined, "Land & approvals"),
+  f("landTitleType", "Land title type", "PROJECT", "select", ["Freehold", "Leasehold", "Authority allotment", "Other"], "REGISTERED", undefined, "Land & approvals"),
+  f("titleClearanceStatus", "Title clearance status", "PROJECT", "select", ["Verified", "In review", "Not provided"], "REGISTERED", undefined, "Land & approvals"),
+  f("encumbranceStatus", "Encumbrance disclosure", "PROJECT", "select", ["Clear", "Disclosed", "Under review", "Not provided"], "REGISTERED", undefined, "Land & approvals"),
+  f("environmentalClearance", "Environmental clearance", "PROJECT", "select", ["Approved", "Not required", "Applied", "Not available"], "REGISTERED", undefined, "Land & approvals"),
+  f("fireNocStatus", "Fire NOC status", "PROJECT", "select", ["Available", "Applied", "Not available", "Not applicable"], "REGISTERED", undefined, "Land & approvals"),
+  f("buildingPlanApprovalStatus", "Building-plan approval", "PROJECT", "select", ["Approved", "Applied", "Not available", "Not applicable"], "REGISTERED", undefined, "Land & approvals"),
+  f("approvalReference", "Approval reference", "PROJECT", "text", undefined, "PREMIUM", undefined, "Land & approvals"),
+  f("handoverPhases", "Handover phases / schedule", "PROJECT", "textarea", undefined, "REGISTERED", undefined, "Project timeline"),
+  f("soldUnitCount", "Units already sold / allotted", "PROJECT", "number", undefined, "GUEST", undefined, "Availability"),
+  f("availableUnitCount", "Units currently available", "PROJECT", "number", undefined, "GUEST", undefined, "Availability"),
+  f("occupancyCertificateStatus", "Occupancy certificate", "PROJECT", "select", ["Available", "Applied", "Not available", "Not applicable"], "REGISTERED", undefined, "Land & approvals"),
+  f("waterSource", "Water source", "PROJECT", "textarea", undefined, "GUEST", undefined, "Infrastructure"),
+  f("sewageTreatment", "Sewage / wastewater treatment", "PROJECT", "textarea", undefined, "REGISTERED", undefined, "Infrastructure"),
+  f("solidWasteManagement", "Solid-waste management", "PROJECT", "textarea", undefined, "REGISTERED", undefined, "Infrastructure"),
+  f("renewableEnergyPlan", "Renewable-energy provision", "PROJECT", "textarea", undefined, "REGISTERED", undefined, "Infrastructure"),
+  f("roadAccess", "Road access / approach", "PROJECT", "textarea", undefined, "GUEST", undefined, "Location & connectivity"),
+  f("nearestAirportDistance", "Nearest airport distance", "PROJECT", "number", undefined, "REGISTERED", "km", "Location & connectivity"),
+  f("nearestRailDistance", "Nearest railway station distance", "PROJECT", "number", undefined, "REGISTERED", "km", "Location & connectivity"),
+  f("nearestHospitalDistance", "Nearest hospital distance", "PROJECT", "number", undefined, "REGISTERED", "km", "Location & connectivity"),
+  f("nearestSchoolDistance", "Nearest school distance", "PROJECT", "number", undefined, "REGISTERED", "km", "Location & connectivity"),
+  f("estimatedMaintenance", "Estimated maintenance charges", "PROJECT", "number", undefined, "REGISTERED", "INR / month", "Pricing"),
+  f("comparativeRate", "Verified locality comparison rate", "PROJECT", "number", undefined, "PREMIUM", "INR / sq ft", "Truvi intelligence"),
+  f("rentalYieldEstimate", "Verified rental-yield estimate", "PROJECT", "number", undefined, "PREMIUM", "%", "Truvi intelligence"),
+  f("priceTrendSummary", "Verified price-trend summary", "PROJECT", "textarea", undefined, "PREMIUM", undefined, "Truvi intelligence"),
+  f("buyerDemandSignal", "Verified buyer-demand signal", "PROJECT", "select", ["Low", "Moderate", "High"], "PREMIUM", undefined, "Truvi intelligence"),
+  // Twenty shared inventory facts apply to a plot, apartment, commercial bay,
+  // or other individually listed space. Existing first-class unit columns
+  // remain authoritative for number/status/price/area where both are present.
+  f("inventoryKind", "Inventory kind", "UNIT", "select", ["Plot", "Apartment", "Villa", "Office", "Shop", "Other"], "GUEST", undefined, "Unit identity"),
+  f("inventoryStatus", "Availability status", "UNIT", "select", ["Available", "Reserved", "Sold", "Leased", "Blocked"], "GUEST", undefined, "Unit identity"),
+  f("transactionType", "Sale / rent / lease", "UNIT", "select", ["Sale", "Rent", "Lease"], "GUEST", undefined, "Transaction terms"),
+  f("askingPrice", "Asking price", "UNIT", "number", undefined, "GUEST", "INR", "Transaction terms"),
+  f("pricePerSqft", "Price per square foot", "UNIT", "number", undefined, "REGISTERED", "INR / sq ft", "Transaction terms"),
+  f("unitPriceBasis", "Price basis", "UNIT", "select", ["Total", "Per sq ft", "Per month", "Per year"], "GUEST", undefined, "Transaction terms"),
+  f("carpetArea", "Carpet area", "UNIT", "number", undefined, "GUEST", "sq ft", "Unit size"),
+  f("builtUpArea", "Built-up area", "UNIT", "number", undefined, "REGISTERED", "sq ft", "Unit size"),
+  f("superBuiltUpArea", "Super built-up area", "UNIT", "number", undefined, "REGISTERED", "sq ft", "Unit size"),
+  f("plotArea", "Plot area", "UNIT", "number", undefined, "GUEST", "sq ft", "Unit size"),
+  f("bedrooms", "Bedrooms", "UNIT", "number", undefined, "GUEST", undefined, "Room layout"),
+  f("bathrooms", "Bathrooms", "UNIT", "number", undefined, "GUEST", undefined, "Room layout"),
+  f("unitFloor", "Floor number", "UNIT", "number", undefined, "GUEST", undefined, "Unit position"),
+  f("unitTotalFloors", "Total floors in building", "UNIT", "number", undefined, "REGISTERED", undefined, "Unit position"),
+  f("unitFacing", "Unit facing", "UNIT", "text", undefined, "REGISTERED", undefined, "Unit position"),
+  f("parkingSpaces", "Parking spaces", "UNIT", "number", undefined, "REGISTERED", undefined, "Unit features"),
+  f("unitFurnishing", "Furnishing", "UNIT", "select", ["Unfurnished", "Semi-furnished", "Furnished", "Warm shell", "Bare shell"], "REGISTERED", undefined, "Unit features"),
+  f("unitPossessionDate", "Unit possession date", "UNIT", "date", undefined, "GUEST", undefined, "Unit timeline"),
+  f("availableFrom", "Available from", "UNIT", "date", undefined, "GUEST", undefined, "Unit timeline"),
+  f("unitNotes", "Unit-specific notes", "UNIT", "textarea", undefined, "REGISTERED", undefined, "Unit features"),
 ];
 
 export const PROPERTY_AMENITIES = [
@@ -186,19 +355,89 @@ export const PROPERTY_AMENITIES = [
   { id: "housekeeping", label: "Housekeeping", group: "Services" },
 ].map((amenity) => ({ ...amenity, statuses: ["AVAILABLE", "NOT_AVAILABLE", "PLANNED", "UNDER_DEVELOPMENT", "CHARGEABLE", "UNVERIFIED"] }));
 
+/** Commercial amenity catalogue from the shared property requirements. */
+export const COMMERCIAL_AMENITIES: PropertyAmenityDefinition[] = [
+  ["highSpeedInternet", "High-speed internet", "Connectivity"], ["fiberRedundancy", "Redundant fiber providers", "Connectivity"],
+  ["telecomDucting", "Telecom ducting", "Connectivity"], ["mobileCoverage", "Indoor mobile coverage", "Connectivity"],
+  ["24x7Access", "24×7 access", "Operations"], ["centralAirConditioning", "Central air conditioning", "Building services"],
+  ["individualClimateControl", "Individual climate control", "Building services"], ["powerBackup", "Power backup", "Building services"],
+  ["dualPowerFeed", "Dual power feed", "Building services"], ["highPowerLoad", "High sanctioned power load", "Building services"],
+  ["passengerLifts", "Passenger lifts", "Building services"], ["serviceLifts", "Service lifts", "Building services"],
+  ["freightElevator", "Freight elevator", "Building services"], ["loadingDock", "Loading dock", "Building services"],
+  ["loadingBay", "Loading bay", "Building services"], ["basementParking", "Basement parking", "Parking"],
+  ["visitorParking", "Visitor parking", "Parking"], ["reservedParking", "Reserved parking", "Parking"],
+  ["evCharging", "EV charging", "Parking"], ["bicycleParking", "Bicycle parking", "Parking"],
+  ["fireAlarm", "Fire alarm system", "Safety"], ["sprinklerSystem", "Automatic sprinklers", "Safety"],
+  ["fireHydrant", "Fire hydrant / hose reel", "Safety"], ["smokeExtraction", "Smoke extraction", "Safety"],
+  ["fireEscape", "Fire escape stairs", "Safety"], ["cctv", "CCTV surveillance", "Safety"],
+  ["accessControl", "Access control", "Safety"], ["securityDesk", "Security desk", "Safety"],
+  ["visitorManagement", "Visitor management", "Safety"], ["earthquakeCompliance", "Seismic compliance", "Safety"],
+  ["reception", "Reception / lobby", "Shared facilities"], ["businessLounge", "Business lounge", "Shared facilities"],
+  ["meetingRooms", "Meeting rooms", "Shared facilities"], ["conferenceCentre", "Conference centre", "Shared facilities"],
+  ["trainingRooms", "Training rooms", "Shared facilities"], ["cafeteria", "Cafeteria", "Shared facilities"],
+  ["foodCourt", "Food court", "Shared facilities"], ["retailServices", "On-site retail services", "Shared facilities"],
+  ["fitnessCentre", "Fitness centre", "Shared facilities"], ["showerFacilities", "Shower / changing facilities", "Shared facilities"],
+  ["housekeeping", "Housekeeping", "Operations"], ["facilityManagement", "Facility management", "Operations"],
+  ["wasteManagement", "Waste management", "Operations"], ["waterTreatment", "Water treatment plant", "Operations"],
+  ["rainwaterHarvesting", "Rainwater harvesting", "Sustainability"], ["solarPower", "Solar power", "Sustainability"],
+  ["greenBuildingCertification", "Green-building certification", "Sustainability"], ["landscapedCampus", "Landscaped campus", "Outdoor"],
+  ["shuttleService", "Shuttle service", "Connectivity"], ["publicTransportAccess", "Public-transport access", "Connectivity"],
+].map(([id, label, group]) => ({
+  id: String(id), label: String(label), group: String(group),
+  statuses: ["AVAILABLE", "NOT_AVAILABLE", "PLANNED", "UNDER_DEVELOPMENT", "CHARGEABLE", "UNVERIFIED"],
+}));
+
+export const PROPERTY_ACCESS_TIERS: PropertyCatalog["accessTiers"] = [
+  { id: "GUEST", label: "Guest", description: "Public project facts, location, basic price and availability." },
+  { id: "REGISTERED", label: "Free account", description: "Expanded legal, unit, delivery and amenity facts after sign-in." },
+  { id: "PREMIUM", label: "Buyer Pro", description: "Premium project comparisons and investment insights for an active Buyer Pro subscription." },
+];
+
+export const PROPERTY_ACCESS_MATRIX: PropertyCatalog["accessMatrix"] = {
+  GUEST: ["project identity", "location and connectivity", "starting price", "basic project scale", "availability", "public amenities"],
+  REGISTERED: ["full project timeline", "legal and approval disclosures", "expanded unit specifications", "amenity delivery status", "commercial lease terms"],
+  PREMIUM: ["verified locality comparisons", "verified investment and rental metrics", "extended transaction terms", "curated analytics and history"],
+};
+
+export const PROPERTY_MEDIA_GUIDELINES: PropertyMediaGuidelines = {
+  projectPhotosMinimum: 3,
+  maximumImagesPerGallery: 30,
+  recommendedImagePixels: "1920 × 1080",
+  minimumImagePixels: "1200 × 800",
+  minimumImageWidth: 1200,
+  minimumImageHeight: 800,
+  imageMaxBytes: 10 * 1024 * 1024,
+  brochureFormat: "PDF",
+  brochureMaxBytes: 20 * 1024 * 1024,
+  distinguishActualFromSample: true,
+  generateCropVariants: true,
+  detectDuplicatePhotos: true,
+};
+
+export const DEFAULT_PROPERTY_CATALOG: PropertyCatalog = {
+  categories: PROPERTY_CATEGORIES,
+  sharedFields: PROPERTY_SHARED_FIELDS,
+  amenities: PROPERTY_AMENITIES,
+  commercialAmenities: COMMERCIAL_AMENITIES,
+  accessTiers: PROPERTY_ACCESS_TIERS,
+  accessMatrix: PROPERTY_ACCESS_MATRIX,
+  mediaGuidelines: PROPERTY_MEDIA_GUIDELINES,
+  amenityStatuses: ["AVAILABLE", "NOT_AVAILABLE", "PLANNED", "UNDER_DEVELOPMENT", "CHARGEABLE", "UNVERIFIED"],
+};
+
 const accessRank: Record<PropertyAccessTier, number> = { GUEST: 0, REGISTERED: 1, PREMIUM: 2 };
 
-export function getSubcategory(categoryId?: string | null, subcategoryId?: string | null): PropertySubcategory | undefined {
+export function getSubcategory(categoryId?: string | null, subcategoryId?: string | null, catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG): PropertySubcategory | undefined {
   if (!categoryId || !subcategoryId) return undefined;
-  return PROPERTY_CATEGORIES.find((category) => category.id === categoryId)?.subcategories.find((subcategory) => subcategory.id === subcategoryId);
+  return catalog.categories.find((category) => category.id === categoryId)?.subcategories.find((subcategory) => subcategory.id === subcategoryId);
 }
 
-export function resolvePropertyCategoryId(projectType?: string | null, subcategoryId?: string | null): string | undefined {
-  if (subcategoryId && PROPERTY_CATEGORIES.some((category) => category.subcategories.some((subcategory) => subcategory.id === subcategoryId))) {
-    return PROPERTY_CATEGORIES.find((category) => category.subcategories.some((subcategory) => subcategory.id === subcategoryId))?.id;
+export function resolvePropertyCategoryId(projectType?: string | null, subcategoryId?: string | null, catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG): string | undefined {
+  if (subcategoryId && catalog.categories.some((category) => category.subcategories.some((subcategory) => subcategory.id === subcategoryId))) {
+    return catalog.categories.find((category) => category.subcategories.some((subcategory) => subcategory.id === subcategoryId))?.id;
   }
   if (projectType === "APARTMENT" || projectType === "VILLA" || projectType === "PLOTTED") return "RESIDENTIAL";
-  return PROPERTY_CATEGORIES.find((category) => category.projectType === projectType)?.id;
+  return catalog.categories.find((category) => category.projectType === projectType)?.id;
 }
 
 /** Validate JSON size and shape while retaining unknown custom fields privately. */
@@ -216,9 +455,9 @@ export function validatePropertyDetails(value: unknown): { ok: true; value: Reco
   return { ok: true, value: value as Record<string, unknown> };
 }
 
-export function allPropertyFields(categoryId?: string | null, subcategoryId?: string | null): PropertyFieldDefinition[] {
-  const categoryFields = getSubcategory(categoryId, subcategoryId)?.fields ?? [];
-  const all = [...PROPERTY_SHARED_FIELDS, ...categoryFields];
+export function allPropertyFields(categoryId?: string | null, subcategoryId?: string | null, catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG): PropertyFieldDefinition[] {
+  const categoryFields = getSubcategory(categoryId, subcategoryId, catalog)?.fields ?? [];
+  const all = [...catalog.sharedFields, ...categoryFields];
   return all.filter((field, index) => all.findIndex((candidate) => candidate.key === field.key && candidate.scope === field.scope) === index);
 }
 
@@ -228,14 +467,31 @@ export function filterPropertyDetails(
   categoryId: string | null | undefined,
   subcategoryId: string | null | undefined,
   viewerTier: PropertyAccessTier,
+  catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG,
 ): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const allowed = new Set(allPropertyFields(categoryId, subcategoryId)
+  const allowed = new Set(allPropertyFields(categoryId, subcategoryId, catalog)
     .filter((field) => accessRank[field.access] <= accessRank[viewerTier])
     .map((field) => field.key));
   return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([key]) => allowed.has(key)));
 }
 
-export function validPropertyDetailKeys(categoryId?: string | null, subcategoryId?: string | null): Set<string> {
-  return new Set(allPropertyFields(categoryId, subcategoryId).map((field) => field.key));
+export function validPropertyDetailKeys(categoryId?: string | null, subcategoryId?: string | null, catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG): Set<string> {
+  return new Set(allPropertyFields(categoryId, subcategoryId, catalog).map((field) => field.key));
+}
+
+export function missingRequiredPropertyFields(
+  details: unknown,
+  categoryId?: string | null,
+  subcategoryId?: string | null,
+  scope?: PropertyFieldScope,
+  catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG,
+): string[] {
+  const values = details && typeof details === "object" && !Array.isArray(details)
+    ? details as Record<string, unknown>
+    : {};
+  return allPropertyFields(categoryId, subcategoryId, catalog)
+    .filter((field) => field.required && (!scope || field.scope === scope))
+    .filter((field) => values[field.key] === undefined || values[field.key] === null || values[field.key] === "")
+    .map((field) => field.label);
 }

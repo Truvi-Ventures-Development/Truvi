@@ -2,6 +2,7 @@ import { Download } from "lucide-react";
 import { toast } from "sonner";
 import { categoryLabel } from "@/lib/assetCategories";
 import type { Project, ProjectAsset } from "@/types";
+import { listedCompanyName } from "@/lib/projectCompany";
 
 interface ProjectPdfUnit {
   unitNumber: string;
@@ -62,7 +63,7 @@ function projectReportHtml({
   unitSummary?: ProjectUnitSummary | null;
 }): string {
   const info = project.presentationInfo;
-  const developerName = typeof project.developerId === "object" ? project.developerId.name : "Not provided";
+  const companyName = listedCompanyName(project.developerId) || "Company not listed";
   const imageAssets = assets.filter((asset) => asset.mimeType.startsWith("image/") && safeUrl(asset.fileUrl));
   const documentAssets = assets.filter((asset) => !asset.mimeType.startsWith("image/"));
   const prices = units.map((unit) => unit.price).filter((price) => Number.isFinite(price) && price > 0);
@@ -72,7 +73,7 @@ function projectReportHtml({
 
   const detailRows: Array<[string, unknown]> = [
     ["Project type", project.projectType?.replaceAll("_", " ") || "Not provided"],
-    ["Developer", developerName],
+    ["Listed company", companyName],
     ["Location", [project.location, project.city].filter(Boolean).join(", ") || "Not provided"],
     ["Availability", project.availabilityStatus === "SOLD_OUT" ? "Sold out" : "Available; confirm current inventory"],
     ["Planned possession", formatDate(project.possessionDate)],

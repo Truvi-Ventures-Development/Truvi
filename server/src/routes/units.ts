@@ -13,6 +13,7 @@ import { notifyUser, notifyRole } from "../services/notificationService";
 import { enqueueRequirementMatchJob } from "../services/propertyRequirementMatching";
 import { getPropertyAccessTier } from "../lib/propertyAccess";
 import { filterPropertyDetails, resolvePropertyCategoryId, validatePropertyDetails } from "../lib/propertySystem";
+import { loadPropertyCatalog } from "../lib/propertyCatalogStore";
 
 const router = Router();
 router.use(authenticate);
@@ -39,6 +40,7 @@ router.get("/", async (req: AuthedRequest, res) => {
   }
 
   const db = getDb();
+  const catalog = await loadPropertyCatalog(db);
   const conditions = [];
   let visibleProjectIds: string[] | null = null;
 
@@ -83,10 +85,11 @@ router.get("/", async (req: AuthedRequest, res) => {
   res.json({ units: rows.map((unit) => {
     const parent = projectById.get(String(unit.projectId));
     const privileged = role === "ADMIN" || Boolean(parent && String(parent.developerId) === req.user!.userId);
-    const categoryId = resolvePropertyCategoryId(parent?.projectType, parent?.subcategory);
+    const categoryId = resolvePropertyCategoryId(parent?.projectType, parent?.subcategory, catalog);
     return {
       ...unit,
-      propertyDetails: privileged ? unit.propertyDetails : filterPropertyDetails(unit.propertyDetails, categoryId, parent?.subcategory, tier),
+      priceHistory: privileged || tier === "PREMIUM" ? unit.priceHistory : [],
+      propertyDetails: privileged ? unit.propertyDetails : filterPropertyDetails(unit.propertyDetails, categoryId, parent?.subcategory, tier, catalog),
     };
   }) });
 });
@@ -312,12 +315,10 @@ router.get("/:id", async (req: AuthedRequest, res) => {
   const [unit] = await db.select().from(units).where(eq(units._id, req.params.id));
   if (!unit) return res.status(404).json({ error: "Unit not found" });
 
-  if (role !== "ADMIN") {
-    const [project] = await db
-      .select({ developerId: projects.developerId, approvalStatus: projects.approvalStatus })
-      .from(projects)
-      .where(eq(projects._id, unit.projectId));
-    if (!project) return res.status(404).json({ error: "Unit not found" });
+  const [project] = await db.select().from(projects).where(eq(projects._id, unit.projectId));
+  if (!project) return res.status(404).json({ error: "Unit not found" });
+  const privileged = role === "ADMIN" || String(project.developerId) === req.user!.userId;
+  if (!privileged) {
     if (role === "DEVELOPER" && String(project.developerId) !== req.user!.userId) {
       return res.status(404).json({ error: "Unit not found" });
     }
@@ -325,7 +326,14 @@ router.get("/:id", async (req: AuthedRequest, res) => {
       return res.status(404).json({ error: "Unit not found" });
     }
   }
-  res.json({ unit });
+  const catalog = await loadPropertyCatalog(db);
+  const tier = privileged ? "PREMIUM" : await getPropertyAccessTier(db, req.user);
+  const categoryId = resolvePropertyCategoryId(project.projectType, project.subcategory, catalog);
+  res.json({ unit: {
+    ...unit,
+    priceHistory: privileged || tier === "PREMIUM" ? unit.priceHistory : [],
+    propertyDetails: privileged ? unit.propertyDetails : filterPropertyDetails(unit.propertyDetails, categoryId, project.subcategory, tier, catalog),
+  } });
 });
 router.patch("/:id", requireRole("DEVELOPER", "ADMIN"), async (req: AuthedRequest, res) => {
   if (!isValidId(req.params.id)) return res.status(404).json({ error: "Unit not found" });

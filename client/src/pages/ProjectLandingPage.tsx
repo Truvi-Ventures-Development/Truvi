@@ -502,7 +502,9 @@ export default function ProjectLandingPage() {
   }
 
   const info = project.presentationInfo;
-  const devName = typeof project.developerId === "object" ? (project.developerId as any).name : null;
+  const listedCompanyName = typeof project.developerId === "object"
+    ? project.developerId.companyName?.trim() || project.developerId.developerProfile?.companyName?.trim() || null
+    : null;
   const possession = fmtPossession(project.possessionDate);
   const typeLabel = project.projectType ? (PROJECT_TYPE_LABELS[project.projectType] ?? project.projectType) : null;
   const approvalAuthority = project.approvalAuthority ?? "RERA";
@@ -794,12 +796,12 @@ export default function ProjectLandingPage() {
         )}
 
         {/* 10. Developer Profile */}
-        {devName && (
+        {listedCompanyName && (
           <section className="mt-16">
-            <SectionHeading eyebrow="Developer" title="About the Developer" />
+            <SectionHeading eyebrow="Listed company" title="About the listed company" />
             <div className="flex items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.02] p-5">
               <span className="grid size-12 shrink-0 place-items-center rounded-2xl bg-[var(--trust)]/12 text-[var(--trust)]"><Building2 size={22} /></span>
-              <div><p className="text-base font-semibold text-white">{devName}</p><p className="text-sm text-white/60">{listingIndependentlyReviewed ? "Project evidence independently reviewed by Truvi" : "Developer profile listed on Truvi Ventures"}</p></div>
+              <div><p className="text-base font-semibold text-white">{listedCompanyName}</p><p className="text-sm text-white/60">{listingIndependentlyReviewed ? "Project evidence independently reviewed by Truvi" : "Listed company on Truvi Ventures"}</p></div>
             </div>
           </section>
         )}

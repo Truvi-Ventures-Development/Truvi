@@ -6,23 +6,26 @@ import { getDb } from "../config/db";
 import { users, projects, units, BuyerProfile, IUser, IProject } from "../db/schema";
 import { isValidId } from "../lib/ids";
 import { authenticate, requireRole, AuthedRequest } from "../middleware/auth";
-import { withoutPrivateProjectFields } from "../lib/projectPrivacy";
+import { withoutPremiumProjectInsights, withoutPrivateProjectFields } from "../lib/projectPrivacy";
+import { getPropertyAccessTier } from "../lib/propertyAccess";
+import { filterPropertyDetails, resolvePropertyCategoryId } from "../lib/propertySystem";
+import { loadPropertyCatalog } from "../lib/propertyCatalogStore";
 
 const router = Router();
 router.use(authenticate);
 
 const saveProjectSchema = z.object({ projectId: z.string().min(1) });
 
-// Replicates the old `.populate("developerId", "name developerProfile")` shape:
-// the `developerId` key becomes a nested `{ _id, name, developerProfile }` object.
-function withDeveloper(row: { project: IProject; developer: IUser | null }) {
+// Buyer saved listings use the public registered-company attribution.
+function withDeveloper(row: { project: IProject; developer: IUser | null }, catalog: Awaited<ReturnType<typeof loadPropertyCatalog>>, tier: "GUEST" | "REGISTERED" | "PREMIUM") {
+  const categoryId = resolvePropertyCategoryId(row.project.projectType, row.project.subcategory, catalog);
   return {
-    ...withoutPrivateProjectFields(row.project),
+    ...withoutPrivateProjectFields(withoutPremiumProjectInsights(row.project, tier === "PREMIUM")),
+    propertyDetails: filterPropertyDetails(row.project.propertyDetails, categoryId, row.project.subcategory, tier, catalog),
     developerId: row.developer
       ? {
           _id: row.developer._id,
-          name: row.developer.name,
-          developerProfile: row.developer.developerProfile,
+          companyName: row.developer.developerProfile?.companyName?.trim() || null,
         }
       : null,
   };
@@ -34,6 +37,8 @@ function emptyBuyerProfile(): BuyerProfile {
 
 router.get("/dashboard", requireRole("BUYER"), async (req: AuthedRequest, res) => {
   const db = getDb();
+  const catalog = await loadPropertyCatalog(db);
+  const tier = await getPropertyAccessTier(db, req.user);
   const [user] = await db.select().from(users).where(eq(users._id, req.user!.userId));
   if (!user) return res.status(404).json({ error: "User not found" });
 
@@ -46,7 +51,7 @@ router.get("/dashboard", requireRole("BUYER"), async (req: AuthedRequest, res) =
       .from(projects)
       .leftJoin(users, eq(projects.developerId, users._id))
       .where(and(inArray(projects._id, savedProjects), eq(projects.approvalStatus, "APPROVED")));
-    saved = rows.map(withDeveloper);
+    saved = rows.map((row) => withDeveloper(row, catalog, tier));
   }
 
   res.json({ savedProjects: saved });
@@ -113,13 +118,15 @@ router.get("/compare", requireRole("BUYER"), async (req: AuthedRequest, res) => 
   }
 
   const db = getDb();
+  const catalog = await loadPropertyCatalog(db);
+  const tier = await getPropertyAccessTier(db, req.user);
   const rows = await db
     .select({ project: projects, developer: users })
     .from(projects)
     .leftJoin(users, eq(projects.developerId, users._id))
     .where(and(inArray(projects._id, ids), eq(projects.approvalStatus, "APPROVED")));
 
-  const projectList = rows.map(withDeveloper);
+  const projectList = rows.map((row) => withDeveloper(row, catalog, tier));
 
   const projectIds = projectList.map((p) => p._id);
   const allUnits =
@@ -129,7 +136,11 @@ router.get("/compare", requireRole("BUYER"), async (req: AuthedRequest, res) => 
 
   const result = projectList.map((p) => ({
     ...p,
-    units: allUnits.filter((u) => String(u.projectId) === String(p._id)),
+    units: allUnits.filter((u) => String(u.projectId) === String(p._id)).map((unit) => ({
+      ...unit,
+      priceHistory: tier === "PREMIUM" ? unit.priceHistory : [],
+      propertyDetails: filterPropertyDetails(unit.propertyDetails, resolvePropertyCategoryId(p.projectType, p.subcategory, catalog), p.subcategory, tier, catalog),
+    })),
   }));
 
   res.json({ projects: result });
@@ -138,6 +149,8 @@ router.get("/compare", requireRole("BUYER"), async (req: AuthedRequest, res) => 
 // Returns all APPROVED projects with an `isSaved` flag for the heart icon state
 router.get("/projects", requireRole("BUYER"), async (req: AuthedRequest, res) => {
   const db = getDb();
+  const catalog = await loadPropertyCatalog(db);
+  const tier = await getPropertyAccessTier(db, req.user);
   const [user] = await db.select().from(users).where(eq(users._id, req.user!.userId));
   if (!user) return res.status(404).json({ error: "User not found" });
 
@@ -152,7 +165,7 @@ router.get("/projects", requireRole("BUYER"), async (req: AuthedRequest, res) =>
     .where(eq(projects.approvalStatus, "APPROVED"))
     .orderBy(desc(projects.listingTier), desc(projects.createdAt));
 
-  const result = rows.map(withDeveloper).map((p) => ({
+  const result = rows.map((row) => withDeveloper(row, catalog, tier)).map((p) => ({
     ...p,
     isSaved: savedSet.has(String(p._id)),
   }));
