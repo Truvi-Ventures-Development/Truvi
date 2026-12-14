@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
-  SlidersHorizontal, Percent, Landmark, Bell, CreditCard, Bot, ShieldCheck, Users, Check, BellRing, Send,
+  SlidersHorizontal, Percent, Landmark, Bell, CreditCard, Bot, ShieldCheck, Users, Check, BellRing, Send, Building2,
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { Card, Label, Input } from "@/components/ui/primitives";
@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import SectionInfoTooltip from "@/components/admin/SectionInfoTooltip";
 
-type TabKey = "general" | "fees" | "gst" | "notifications" | "payments" | "ai" | "security";
+type TabKey = "general" | "fees" | "gst" | "notifications" | "payments" | "ai" | "security" | "propertyCatalog";
 
 const TABS: { key: TabKey; label: string; icon: ReactNode }[] = [
   { key: "general", label: "General", icon: <SlidersHorizontal size={15} /> },
@@ -18,6 +18,7 @@ const TABS: { key: TabKey; label: string; icon: ReactNode }[] = [
   { key: "payments", label: "Payments", icon: <CreditCard size={15} /> },
   { key: "ai", label: "AI Copilot", icon: <Bot size={15} /> },
   { key: "security", label: "Security", icon: <ShieldCheck size={15} /> },
+  { key: "propertyCatalog", label: "Property catalogue", icon: <Building2 size={15} /> },
 ];
 
 interface Settings {
@@ -76,10 +77,21 @@ export default function AdminSettingsPage() {
   const [tab, setTab] = useState<TabKey>("fees");
   const [s, setS] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
+  const [catalogJson, setCatalogJson] = useState("");
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
+  const [catalogError, setCatalogError] = useState("");
 
   useEffect(() => {
     api.get("/admin/settings").then((res) => setS(res.data)).catch(() => toast.error("Failed to load settings"));
   }, []);
+
+  useEffect(() => {
+    if (tab !== "propertyCatalog" || catalogLoaded) return;
+    api.get("/admin/property-catalog")
+      .then((res) => setCatalogJson(JSON.stringify(res.data.catalog, null, 2)))
+      .catch(() => toast.error("Failed to load the property catalogue"))
+      .finally(() => setCatalogLoaded(true));
+  }, [tab, catalogLoaded]);
 
   async function save(patch: Record<string, unknown>) {
     setSaving(true);
@@ -96,6 +108,29 @@ export default function AdminSettingsPage() {
 
   function setLocal(patch: Partial<Settings>) {
     setS((prev) => (prev ? { ...prev, ...patch } : prev));
+  }
+
+  async function savePropertyCatalog() {
+    setCatalogError("");
+    let catalog: unknown;
+    try {
+      catalog = JSON.parse(catalogJson);
+    } catch {
+      setCatalogError("This is not valid JSON. Check commas, quotes, and brackets, then try again.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const res = await api.put("/admin/property-catalog", { catalog });
+      setCatalogJson(JSON.stringify(res.data.catalog, null, 2));
+      toast.success("Property catalogue saved");
+    } catch (err: any) {
+      const message = err?.response?.data?.error || "The catalogue could not be saved";
+      setCatalogError(message);
+      toast.error(message);
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -271,6 +306,41 @@ export default function AdminSettingsPage() {
                   desc="Protect the platform and keep an auditable trail of admin actions."
                   items={["Two-factor authentication", "Session timeout", "API keys & scopes", "Audit logs", "IP allow-list", "Data backup & export"]}
                 />
+              )}
+
+              {tab === "propertyCatalog" && (
+                <Card className="border-white/10 glass text-white">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2"><Building2 size={18} className="text-violet-300" /><h3 className="font-display text-lg font-semibold">Property catalogue and access</h3></div>
+                      <p className="mt-1 max-w-3xl text-xs text-muted-foreground">Manage residential and commercial categories, per-subtype fields, required values, Guest / Free / Buyer Pro visibility, amenities, and photo requirements. Changes apply to new forms and public field filtering.</p>
+                    </div>
+                    <Button disabled={saving || !catalogLoaded} onClick={savePropertyCatalog}>{saving ? "Saving…" : "Save catalogue"}</Button>
+                  </div>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-3">
+                    {[
+                      ["sharedFields", "Shared project and unit fields"],
+                    ["categories[].subcategories[].fields", "Subtype fields and required flags"],
+                      ["mediaGuidelines", "Photo resolution, counts, and brochure limits"],
+                    ].map(([key, label]) => (
+                      <div key={key} className="rounded-xl border border-white/10 bg-white/[0.025] p-3">
+                        <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-sky-200">{label}</p>
+                        <code className="mt-1 block text-[10px] text-white/40">{key}</code>
+                      </div>
+                    ))}
+                  </div>
+                  <label className="mt-4 block text-xs font-medium text-white/70" htmlFor="property-catalog-json">Catalogue configuration (JSON)</label>
+                  <textarea
+                    id="property-catalog-json"
+                    value={catalogJson}
+                    onChange={(event) => { setCatalogJson(event.target.value); setCatalogError(""); }}
+                    spellCheck={false}
+                    className="mt-2 min-h-[560px] w-full rounded-xl border border-white/15 bg-[#080b11] p-4 font-mono text-[11px] leading-5 text-white/85 outline-none focus:border-sky-400/60"
+                    placeholder="Loading catalogue…"
+                  />
+                  {catalogError && <p role="alert" className="mt-2 text-xs text-red-300">{catalogError}</p>}
+                  <p className="mt-2 text-[11px] text-muted-foreground">Field access is enforced by the server. Keep identifiers stable so previously saved listings continue to map to their fields. Use “required: true” on a field to enforce it during project submission.</p>
+                </Card>
               )}
             </>
           )}

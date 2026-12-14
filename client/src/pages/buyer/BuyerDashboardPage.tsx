@@ -15,6 +15,7 @@ import { useAuthStore } from "@/store/authStore";
 import { COMPANY_BANK_DETAILS } from "@/config/companyBankDetails";
 import { toast } from "sonner";
 import SoldOutBadge from "@/components/SoldOutBadge";
+import { listedCompanyName } from "@/lib/projectCompany";
 import {
   PlusCircle,
   CalendarDays,
@@ -430,8 +431,7 @@ function SavedProjectCard({
   onVisitBooked: () => void;
 }) {
   const [modalOpen, setModalOpen] = useState(false);
-  const devName =
-    typeof project.developerId === "object" ? (project.developerId as any).name : null;
+  const companyName = listedCompanyName(project.developerId);
 
   return (
     <>
@@ -450,7 +450,7 @@ function SavedProjectCard({
         <div>
           <h3 className="text-base font-semibold leading-tight">{project.name}</h3>
           <p className="mt-0.5 text-sm text-muted-foreground">{project.location}, {project.city}</p>
-          {devName && <p className="mt-0.5 text-xs text-muted-foreground">by {devName}</p>}
+          {companyName && <p className="mt-0.5 text-xs text-muted-foreground">Listed by {companyName}</p>}
         </div>
 
         <p className="text-sm text-foreground/90 line-clamp-2">{project.description}</p>

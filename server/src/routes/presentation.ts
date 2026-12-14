@@ -28,10 +28,12 @@ import { getPublicUploadDir } from "../config/uploadPaths";
 import { scoreImageFile } from "../services/ai/scoreImage";
 import { optimizeUploadedImage } from "../services/media/optimizeImage";
 import { generateThumbnail } from "../services/media/thumbnail";
+import { inspectImageDimensions, sha256File } from "../services/media/inspectImage";
 import { presentLegalAssetUrl } from "../services/protectedLegalFiles";
-import { withoutPrivateProjectFields } from "../lib/projectPrivacy";
+import { withoutPremiumProjectInsights, withoutPrivateProjectFields } from "../lib/projectPrivacy";
 import { getPropertyAccessTier } from "../lib/propertyAccess";
 import { filterPropertyDetails, resolvePropertyCategoryId } from "../lib/propertySystem";
+import { loadPropertyCatalog } from "../lib/propertyCatalogStore";
 
 const router = Router();
 
@@ -132,6 +134,7 @@ router.get("/:id", async (req: AuthedRequest, res) => {
   if (!isValidId(req.params.id)) return res.status(400).json({ error: "Invalid project id" });
 
   const db = getDb();
+  const catalog = await loadPropertyCatalog(db);
   const [row] = await db
     .select({
       project: projects,
@@ -237,29 +240,38 @@ router.get("/:id", async (req: AuthedRequest, res) => {
   const isEmployeeEditor = propertyViewer?.role === "EMPLOYEE" && await canEmployeeManageSubmittedProject(project, propertyViewer.userId);
   const internalViewer = propertyViewer?.role === "ADMIN" || isProjectOwner || isEmployeeEditor;
   const accessTier = internalViewer ? "PREMIUM" : await getPropertyAccessTier(db, propertyViewer);
-  const categoryId = resolvePropertyCategoryId(project.projectType, project.subcategory);
+  const categoryId = resolvePropertyCategoryId(project.projectType, project.subcategory, catalog);
 
   res.json({
     project: withoutPrivateProjectFields(
-      {
+      withoutPremiumProjectInsights({
         ...project,
-        developerId: row.developer ?? project.developerId,
+        developerId: row.developer ? {
+          _id: row.developer._id,
+          companyName: row.developer.developerProfile?.companyName?.trim() || null,
+        } : project.developerId,
         propertyDetails: internalViewer
           ? project.propertyDetails
-          : filterPropertyDetails(project.propertyDetails, categoryId, project.subcategory, accessTier),
-      },
+          : filterPropertyDetails(project.propertyDetails, categoryId, project.subcategory, accessTier, catalog),
+      }, internalViewer || accessTier === "PREMIUM"),
       propertyViewer,
       String(project.developerId),
     ),
     // Pending legal files receive a short-lived URL for authenticated owners/admins.
-    assets: assets.filter((asset) => !asset.unitId).map((asset) => ({ ...asset, fileUrl: presentLegalAssetUrl(asset) })),
+    assets: assets.filter((asset) => !asset.unitId).map((asset) => {
+      const { contentHash: _hash, ...publicAsset } = asset;
+      return { ...publicAsset, fileUrl: presentLegalAssetUrl(asset) };
+    }),
     unitSummary,
     units: unitRows.map((unit) => ({
       ...unit,
-      assets: (unitAssetsById.get(String(unit._id)) ?? []).map((asset) => ({ ...asset, fileUrl: presentLegalAssetUrl(asset) })),
+      assets: (unitAssetsById.get(String(unit._id)) ?? []).map((asset) => {
+        const { contentHash: _hash, ...publicAsset } = asset;
+        return { ...publicAsset, fileUrl: presentLegalAssetUrl(asset) };
+      }),
       propertyDetails: internalViewer
         ? unit.propertyDetails
-        : filterPropertyDetails(unit.propertyDetails, categoryId, project.subcategory, accessTier),
+        : filterPropertyDetails(unit.propertyDetails, categoryId, project.subcategory, accessTier, catalog),
     })),
   });
 });
@@ -329,6 +341,14 @@ router.post(
       return res.status(400).json({ error: "Actual/sample labels apply to property photos, renders, and walkthrough media only." });
     }
 
+    const catalog = await loadPropertyCatalog(getDb());
+    const mediaGuidelines = catalog.mediaGuidelines;
+    const maxGalleryPhotos = mediaGuidelines.maximumImagesPerGallery;
+    if (mediaGuidelines.distinguishActualFromSample && mediaSourceCategories.has(parsed.data.category) && !parsed.data.mediaSource) {
+      fs.unlink(req.file.path, () => {});
+      return res.status(400).json({ error: "Choose whether this photo, render, or walkthrough is actual or sample media." });
+    }
+
     if (parsed.data.unitId) {
       const [unit] = await getDb().select({ _id: units._id })
         .from(units)
@@ -344,8 +364,8 @@ router.post(
       }
       const existing = await getDb().select({ _id: projectAssets._id }).from(projectAssets)
         .where(and(eq(projectAssets.unitId, parsed.data.unitId), inArray(projectAssets.category, ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"])))
-        .limit(30);
-      if (existing.length >= 30) {
+        .limit(maxGalleryPhotos + 1);
+      if (existing.length >= maxGalleryPhotos) {
         fs.unlink(req.file.path, () => {});
         return res.status(400).json({ error: "A unit can have up to 30 photos." });
       }
@@ -356,8 +376,8 @@ router.post(
           isNull(projectAssets.unitId),
           inArray(projectAssets.category, ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"]),
         ))
-        .limit(30);
-      if (existing.length >= 30) {
+        .limit(maxGalleryPhotos + 1);
+      if (existing.length >= maxGalleryPhotos) {
         fs.unlink(req.file.path, () => {});
         return res.status(400).json({ error: "A project can have up to 30 gallery photos." });
       }
@@ -380,9 +400,9 @@ router.post(
       fs.unlink(req.file.path, () => {});
       return res.status(400).json({ error: "Project Layout PDF accepts PDF files only." });
     }
-    if (parsed.data.category === "BROCHURE" && (extension !== ".pdf" || req.file.size > 20 * 1024 * 1024)) {
+    if (parsed.data.category === "BROCHURE" && (extension !== mediaGuidelines.brochureFormat.toLowerCase().replace(/^\./, "") || req.file.size > mediaGuidelines.brochureMaxBytes)) {
       fs.unlink(req.file.path, () => {});
-      return res.status(400).json({ error: "Brochures must be PDF files up to 20 MB." });
+      return res.status(400).json({ error: `Brochures must be ${mediaGuidelines.brochureFormat} files up to ${Math.round(mediaGuidelines.brochureMaxBytes / (1024 * 1024))} MB.` });
     }
     if (parsed.data.unitId && (!imageExtensions.has(extension) || !req.file.mimetype.startsWith("image/"))) {
       fs.unlink(req.file.path, () => {});
@@ -407,6 +427,63 @@ router.post(
     const isLegal = LEGAL_ASSET_CATEGORIES.includes(parsed.data.category);
     const verified = !isLegal || req.user!.role === "ADMIN";
 
+    const galleryPhotoCategories = ["GALLERY_IMAGE", "EXTERIOR_IMAGE", "INTERIOR_IMAGE"] as const;
+    const isGalleryPhoto = galleryPhotoCategories.includes(parsed.data.category as typeof galleryPhotoCategories[number]);
+    let contentHash: string | null = null;
+    if (isGalleryPhoto) {
+      const guidelines = mediaGuidelines;
+      if (req.file.size > guidelines.imageMaxBytes) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ error: `Property photos must be ${Math.round(guidelines.imageMaxBytes / (1024 * 1024))} MB or smaller.` });
+      }
+      const dimensions = await inspectImageDimensions(req.file.path);
+      if (!dimensions) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ error: "We could not read this image. Upload a standard JPG, PNG, or WebP photo." });
+      }
+      if (dimensions.width < guidelines.minimumImageWidth || dimensions.height < guidelines.minimumImageHeight) {
+        fs.unlink(req.file.path, () => {});
+        return res.status(400).json({ error: `Photos must be at least ${guidelines.minimumImageWidth} × ${guidelines.minimumImageHeight} pixels. This image is ${dimensions.width} × ${dimensions.height}.` });
+      }
+      if (guidelines.detectDuplicatePhotos) {
+        contentHash = await sha256File(req.file.path);
+        if (contentHash) {
+          const [matchingHash] = await getDb().select({ _id: projectAssets._id })
+            .from(projectAssets)
+            .where(and(eq(projectAssets.projectId, project._id), eq(projectAssets.contentHash, contentHash)))
+            .limit(1);
+          if (matchingHash) {
+            fs.unlink(req.file.path, () => {});
+            return res.status(409).json({ error: "This exact photo is already in the project gallery." });
+          }
+          // Legacy rows predate content hashes; lazily hash their files once
+          // when a new photo arrives, then use the indexed hash for later calls.
+          const legacyPhotos = await getDb().select({ _id: projectAssets._id, fileUrl: projectAssets.fileUrl })
+            .from(projectAssets)
+            .where(and(
+              eq(projectAssets.projectId, project._id),
+              inArray(projectAssets.category, [...galleryPhotoCategories]),
+              isNull(projectAssets.contentHash),
+            ));
+          for (const existing of legacyPhotos) {
+            const fileName = path.basename(new URL(existing.fileUrl, "http://localhost").pathname);
+            let existingHash: string | null = null;
+            for (const directory of getUploadDirsForCleanup()) {
+              existingHash = await sha256File(path.join(directory, fileName));
+              if (existingHash) break;
+            }
+            if (existingHash) {
+              await getDb().update(projectAssets).set({ contentHash: existingHash }).where(eq(projectAssets._id, existing._id));
+            }
+            if (existingHash === contentHash) {
+              fs.unlink(req.file.path, () => {});
+              return res.status(409).json({ error: "This exact photo is already in the project gallery." });
+            }
+          }
+        }
+      }
+    }
+
     // Shrink oversized photos in place before recording their size (best-effort;
     // a non-image or any failure leaves the original file untouched). The file
     // path, name and URL are unchanged, so nothing downstream is affected.
@@ -414,7 +491,9 @@ router.post(
     // Generate a small thumbnail sibling so listing/search cards load a light
     // preview instead of the full image. Best-effort; the card falls back to
     // the full image if a thumbnail is missing.
-    await generateThumbnail(req.file.path, req.file.mimetype);
+    if (mediaGuidelines.generateCropVariants && isGalleryPhoto) {
+      await generateThumbnail(req.file.path, req.file.mimetype);
+    }
 
     const db = getDb();
     const [asset] = await db
@@ -430,6 +509,7 @@ router.post(
         fileName: req.file.originalname,
         mimeType: req.file.mimetype,
         sizeBytes: optimizedSize,
+        contentHash,
         uploadedBy: req.user!.userId,
         verified,
       })
@@ -452,7 +532,7 @@ router.post(
     }
 
     res.status(201).json({
-      asset: { ...asset, fileUrl: presentLegalAssetUrl(asset) },
+      asset: (() => { const { contentHash: _hash, ...publicAsset } = asset; return { ...publicAsset, fileUrl: presentLegalAssetUrl(asset) }; })(),
       ...(isLegal && !verified
         ? { message: "Legal document uploaded — it will appear publicly after admin verification." }
         : {}),

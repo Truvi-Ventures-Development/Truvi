@@ -193,7 +193,7 @@ export interface User {
 
 export interface Project {
   _id: string;
-  developerId: string | { _id: string; name: string };
+  developerId: string | { _id: string; name?: string; companyName?: string | null; developerProfile?: { companyName?: string } };
   name: string;
   description: string;
   city: string;

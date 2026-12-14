@@ -16,7 +16,10 @@ import {
 import { zodMessage } from "../lib/validationError";
 import { isValidId } from "../lib/ids";
 import { authenticate, requireRole, type AuthedRequest } from "../middleware/auth";
-import { withoutPrivateProjectFields } from "../lib/projectPrivacy";
+import { withoutPremiumProjectInsights, withoutPrivateProjectFields } from "../lib/projectPrivacy";
+import { getPropertyAccessTier } from "../lib/propertyAccess";
+import { filterPropertyDetails, resolvePropertyCategoryId } from "../lib/propertySystem";
+import { loadPropertyCatalog } from "../lib/propertyCatalogStore";
 import { enqueueRequirementMatchJob } from "../services/propertyRequirementMatching";
 import { logAudit } from "../services/audit";
 import { isEmailTransportConfigured } from "../services/emailService";
@@ -303,7 +306,10 @@ router.get("/board", async (req: AuthedRequest, res) => {
 /** GET /api/requirements/matches — only matches for this user's active requirements and live projects. */
 router.get("/matches", async (req: AuthedRequest, res) => {
   const userId = req.user!.userId;
-  const rows = await getDb()
+  const db = getDb();
+  const catalog = await loadPropertyCatalog(db);
+  const tier = await getPropertyAccessTier(db, req.user);
+  const rows = await db
     .select({
       match: {
         _id: propertyRequirementMatches._id,
@@ -340,7 +346,16 @@ router.get("/matches", async (req: AuthedRequest, res) => {
     matches: rows.map((row) => ({
       match: row.match,
       requirementTitle: row.requirementTitle,
-      project: withoutPrivateProjectFields(row.project, { userId, role: req.user!.role }, String(row.project.developerId)),
+      project: {
+        ...withoutPrivateProjectFields(withoutPremiumProjectInsights(row.project, tier === "PREMIUM"), { userId, role: req.user!.role }, String(row.project.developerId)),
+        propertyDetails: filterPropertyDetails(
+          row.project.propertyDetails,
+          resolvePropertyCategoryId(row.project.projectType, row.project.subcategory, catalog),
+          row.project.subcategory,
+          tier,
+          catalog,
+        ),
+      },
     })),
   });
 });

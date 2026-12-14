@@ -36,6 +36,7 @@ interface PropertyField {
 interface PropertyCatalogue {
   categories: Array<{ id: string; label: string; projectType: string; subcategories: Array<{ id: string; minUnitPhotos: number; fields: PropertyField[] }> }>;
   sharedFields: PropertyField[];
+  mediaGuidelines?: { imageMaxBytes: number; maximumImagesPerGallery: number; minimumImageWidth: number; minimumImageHeight: number };
 }
 
 function UnitAttributeFields({ fields, value, onChange }: {
@@ -184,9 +185,10 @@ export default function ProjectDetailPage() {
   async function uploadUnitPhotos(unit: Unit, files: FileList | null) {
     const selected = Array.from(files ?? []);
     if (!selected.length || uploadingUnitPhotos) return;
-    const invalid = selected.filter((file) => !/^image\//.test(file.type) || file.size > 50 * 1024 * 1024);
+    const imageLimit = catalogue?.mediaGuidelines?.imageMaxBytes ?? 10 * 1024 * 1024;
+    const invalid = selected.filter((file) => !/^image\//.test(file.type) || file.size > imageLimit);
     if (invalid.length) {
-      toast.error("Choose image files up to 50 MB each.");
+      toast.error(`Choose image files up to ${Math.round(imageLimit / (1024 * 1024))} MB each.`);
       return;
     }
     setUploadingUnitPhotos(true);
@@ -304,7 +306,8 @@ export default function ProjectDetailPage() {
       ? catalogue?.categories.find((item) => item.id === "RESIDENTIAL") : undefined);
   const subcategoryId = project.subcategory ?? (project.projectType === "APARTMENT" ? "APARTMENTS" : project.projectType === "VILLA" ? "VILLAS" : project.projectType === "PLOTTED" ? "RESIDENTIAL_PLOTS" : undefined);
   const unitSubcategory = category?.subcategories.find((item) => item.id === subcategoryId);
-  const unitFields = unitSubcategory?.fields.filter((field) => field.scope === "UNIT") ?? [];
+  const unitFields = [...(catalogue?.sharedFields ?? []), ...(unitSubcategory?.fields ?? [])]
+    .filter((field, index, fields) => field.scope === "UNIT" && fields.findIndex((item) => item.key === field.key && item.scope === field.scope) === index);
   const projectFields = [...(catalogue?.sharedFields ?? []), ...(unitSubcategory?.fields ?? [])]
     .filter((field, index, fields) => field.scope === "PROJECT" && field.key !== "amenities" && fields.findIndex((other) => other.key === field.key) === index);
   const unitPhotoMinimum = unitSubcategory?.minUnitPhotos ?? 3;
@@ -611,7 +614,7 @@ export default function ProjectDetailPage() {
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <p className="text-xs font-medium text-white">Unit photos <span className="text-muted-foreground">({selectedUnit.assets?.length ?? 0})</span></p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">Add genuine photos for this individual unit. Recommended: {unitPhotoMinimum}+ photos; maximum 30, 50 MB each.</p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">Add genuine photos for this individual unit. Required: {unitPhotoMinimum}+ photos; max {catalogue?.mediaGuidelines?.maximumImagesPerGallery ?? 30}, {Math.round((catalogue?.mediaGuidelines?.imageMaxBytes ?? 10 * 1024 * 1024) / (1024 * 1024))} MB each, at least {catalogue?.mediaGuidelines?.minimumImageWidth ?? 1200} × {catalogue?.mediaGuidelines?.minimumImageHeight ?? 800}px.</p>
                 </div>
                 <div className="flex flex-wrap items-end gap-2">
                   <label className="space-y-1 text-[11px] text-muted-foreground">Photo source

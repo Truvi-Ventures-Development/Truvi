@@ -26,7 +26,8 @@ import path from "path";
 const RASTER_EXT = new Set([".jpg", ".jpeg", ".png", ".webp"]);
 // Wide enough to look crisp on a retina listing card (cards render ~300–400px,
 // 2x = ~800px), small enough to be ~50–90 KB.
-const THUMB_MAX = 800;
+const THUMB_WIDTH = 800;
+const THUMB_HEIGHT = 500;
 export const THUMB_SUFFIX = ".thumb";
 
 /** True when a filename is itself a generated thumbnail. */
@@ -69,7 +70,9 @@ export async function generateThumbnail(filePath: string, mimeType?: string): Pr
     const ext = path.extname(filePath).toLowerCase();
     let pipeline = sharp(filePath, { failOn: "none" })
       .rotate()
-      .resize({ width: THUMB_MAX, height: THUMB_MAX, fit: "inside", withoutEnlargement: true });
+      // Listing cards use a landscape 16:10 crop. The source file remains
+      // untouched and the full-resolution version is still used in galleries.
+      .resize({ width: THUMB_WIDTH, height: THUMB_HEIGHT, fit: "cover", position: "attention", withoutEnlargement: true });
 
     // Lossless PNG (no 256-colour palette) so card photos don't band or blur.
     if (ext === ".png") pipeline = pipeline.png({ compressionLevel: 9 });

@@ -21,3 +21,12 @@ export function withoutPrivateProjectFields<
   const { salesContact: _hiddenSalesContact, ...publicProject } = withoutSubmitter;
   return publicProject as PublicProjectView<T>;
 }
+
+/** Hide premium investment insights unless the server has granted Buyer Pro access. */
+export function withoutPremiumProjectInsights<
+  T extends { ownerHistory?: unknown; appreciationForecast?: unknown },
+>(project: T, allowPremium: boolean): T | Omit<T, "ownerHistory" | "appreciationForecast"> {
+  if (allowPremium) return project;
+  const { ownerHistory: _ownerHistory, appreciationForecast: _appreciationForecast, ...publicProject } = project;
+  return publicProject;
+}

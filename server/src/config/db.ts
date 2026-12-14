@@ -16,6 +16,75 @@ let connectionError: Error | null = null;
  */
 async function ensureSchema(db: Db): Promise<void> {
   const statements = [
+    `CREATE TABLE IF NOT EXISTS "property_categories" (
+       "id" text PRIMARY KEY,
+       "label" text NOT NULL,
+       "project_type" text NOT NULL,
+       "notes" text,
+       "sort_order" integer NOT NULL DEFAULT 0,
+       "updated_at" timestamptz NOT NULL DEFAULT now()
+     )`,
+    `CREATE TABLE IF NOT EXISTS "property_subcategories" (
+       "id" text PRIMARY KEY,
+       "category_id" text NOT NULL REFERENCES "property_categories"("id") ON DELETE CASCADE,
+       "label" text NOT NULL,
+       "min_project_photos" integer NOT NULL DEFAULT 3,
+       "min_unit_photos" integer NOT NULL DEFAULT 0,
+       "sort_order" integer NOT NULL DEFAULT 0
+     )`,
+    `CREATE TABLE IF NOT EXISTS "property_field_definitions" (
+       "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+       "field_key" text NOT NULL,
+       "label" text NOT NULL,
+       "scope" text NOT NULL,
+       "field_type" text NOT NULL,
+       "required" boolean NOT NULL DEFAULT false,
+       "unit" text,
+       "options" jsonb,
+       "access_tier" text NOT NULL DEFAULT 'REGISTERED',
+       "field_group" text NOT NULL DEFAULT 'Property details',
+       "category_id" text REFERENCES "property_categories"("id") ON DELETE CASCADE,
+       "subcategory_id" text REFERENCES "property_subcategories"("id") ON DELETE CASCADE,
+       "sort_order" integer NOT NULL DEFAULT 0
+     )`,
+    `CREATE INDEX IF NOT EXISTS "property_fields_category_subcategory_idx" ON "property_field_definitions" ("category_id", "subcategory_id", "sort_order")`,
+    `CREATE TABLE IF NOT EXISTS "property_amenities" (
+       "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+       "amenity_id" text NOT NULL,
+       "category_id" text REFERENCES "property_categories"("id") ON DELETE CASCADE,
+       "label" text NOT NULL,
+       "group_name" text NOT NULL,
+       "statuses" jsonb NOT NULL DEFAULT '[]'::jsonb,
+       "sort_order" integer NOT NULL DEFAULT 0
+     )`,
+    `CREATE INDEX IF NOT EXISTS "property_amenities_category_idx" ON "property_amenities" ("category_id", "sort_order")`,
+    `CREATE TABLE IF NOT EXISTS "property_amenity_statuses" (
+       "status" text PRIMARY KEY,
+       "sort_order" integer NOT NULL DEFAULT 0
+     )`,
+    `CREATE TABLE IF NOT EXISTS "property_access_tiers" (
+       "id" text PRIMARY KEY,
+       "label" text NOT NULL,
+       "description" text NOT NULL,
+       "matrix" jsonb NOT NULL DEFAULT '[]'::jsonb,
+       "sort_order" integer NOT NULL DEFAULT 0
+     )`,
+    `CREATE TABLE IF NOT EXISTS "property_media_rules" (
+       "id" text PRIMARY KEY DEFAULT 'DEFAULT',
+       "project_photos_minimum" integer NOT NULL DEFAULT 3,
+       "maximum_images_per_gallery" integer NOT NULL DEFAULT 30,
+       "recommended_image_pixels" text NOT NULL DEFAULT '1920 × 1080',
+       "minimum_image_pixels" text NOT NULL DEFAULT '1200 × 800',
+       "minimum_image_width" integer NOT NULL DEFAULT 1200,
+       "minimum_image_height" integer NOT NULL DEFAULT 800,
+       "image_max_bytes" integer NOT NULL DEFAULT 10485760,
+       "brochure_format" text NOT NULL DEFAULT 'PDF',
+       "brochure_max_bytes" integer NOT NULL DEFAULT 20971520,
+       "distinguish_actual_from_sample" boolean NOT NULL DEFAULT true,
+       "generate_crop_variants" boolean NOT NULL DEFAULT true,
+       "detect_duplicate_photos" boolean NOT NULL DEFAULT true,
+       "updated_at" timestamptz NOT NULL DEFAULT now()
+     )`,
     `ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "email_verified" boolean NOT NULL DEFAULT true`,
     `ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "phone_verified" boolean NOT NULL DEFAULT true`,
     // Admin can deactivate ("remove") an account without destroying its history.
@@ -95,6 +164,8 @@ async function ensureSchema(db: Db): Promise<void> {
     `CREATE INDEX IF NOT EXISTS "project_assets_unit_category_created_idx" ON "project_assets" ("unit_id", "category", "created_at")`,
     // AI visual-quality score (0–100) for gallery images → automatic best-cover.
     `ALTER TABLE "project_assets" ADD COLUMN IF NOT EXISTS "ai_score" double precision`,
+    `ALTER TABLE "project_assets" ADD COLUMN IF NOT EXISTS "content_hash" text`,
+    `CREATE INDEX IF NOT EXISTS "project_assets_project_hash_idx" ON "project_assets" ("project_id", "content_hash")`,
     // Optional plot size / dimensions per unit (e.g. "30x40 ft", "200 sq.yd").
     `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "plot_size" text`,
     `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "map_x" double precision`,

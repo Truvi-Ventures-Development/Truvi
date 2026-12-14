@@ -14,6 +14,7 @@ import LegalRiskCard from "@/components/LegalRiskCard";
 import PriceFairnessMeter from "@/components/PriceFairnessMeter";
 import type { Project } from "@/types";
 import SoldOutBadge from "@/components/SoldOutBadge";
+import { listedCompanyName } from "@/lib/projectCompany";
 
 export default function BuyerProjectsPage() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -103,10 +104,7 @@ function ProjectCard({
 }) {
   const [modalOpen, setModalOpen] = useState(false);
 
-  const devName =
-    typeof project.developerId === "object"
-      ? (project.developerId as any).name
-      : null;
+  const companyName = listedCompanyName(project.developerId);
 
   return (
     <>
@@ -144,8 +142,8 @@ function ProjectCard({
           <p className="mt-0.5 text-sm text-muted-foreground">
             {project.location}, {project.city}
           </p>
-          {devName && (
-            <p className="mt-0.5 text-xs text-muted-foreground">by {devName}</p>
+          {companyName && (
+            <p className="mt-0.5 text-xs text-muted-foreground">Listed by {companyName}</p>
           )}
         </div>
 

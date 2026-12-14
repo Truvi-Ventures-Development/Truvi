@@ -6,7 +6,9 @@ import { isValidId } from "../lib/ids";
 import { isApprovalEvidenceVerified } from "../lib/approvalEvidence";
 import { buildIntelligenceProfile } from "../services/intelligenceService";
 import { fetchRagItemsForProject, fetchRagCountsForProjects } from "../services/ragIntel";
-import { withoutPrivateProjectFields } from "../lib/projectPrivacy";
+import { withoutPremiumProjectInsights, withoutPrivateProjectFields } from "../lib/projectPrivacy";
+import { filterPropertyDetails, resolvePropertyCategoryId } from "../lib/propertySystem";
+import { loadPropertyCatalog } from "../lib/propertyCatalogStore";
 
 const router = Router();
 
@@ -27,10 +29,11 @@ function displayPlotCount(totalUnits: number | null | undefined, maxUnitNo: numb
 
 router.get("/", async (_req, res) => {
   const db = getDb();
+  const catalog = await loadPropertyCatalog(db);
   const rows = await db
     .select({
       project: projects,
-      developer: { _id: users._id, name: users.name },
+      developer: { _id: users._id, name: users.name, developerProfile: users.developerProfile },
     })
     .from(projects)
     .leftJoin(users, eq(projects.developerId, users._id))
@@ -120,10 +123,15 @@ router.get("/", async (_req, res) => {
   const enriched = rows.map(({ project, developer }) => {
     const stats = statsById.get(String(project._id));
     const profile = buildIntelligenceProfile(project, ragCounts.get(String(project._id)) ?? {});
+    const categoryId = resolvePropertyCategoryId(project.projectType, project.subcategory, catalog);
     return {
-      ...withoutPrivateProjectFields(project),
+      ...withoutPrivateProjectFields(withoutPremiumProjectInsights(project, false)),
+      propertyDetails: filterPropertyDetails(project.propertyDetails, categoryId, project.subcategory, "GUEST", catalog),
       isVerified: project.isVerified === true && isApprovalEvidenceVerified(project),
-      developerId: developer ? { _id: developer._id, name: developer.name } : null,
+      developerId: developer ? {
+        _id: developer._id,
+        companyName: developer.developerProfile?.companyName?.trim() || null,
+      } : null,
       unitCount: stats?.unitCount ?? 0,
       availableUnits: stats?.available ?? 0,
       plotCount: displayPlotCount(project.totalUnits, stats?.maxUnitNo ?? 0, stats?.unitCount ?? 0),

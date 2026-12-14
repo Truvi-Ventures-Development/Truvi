@@ -7,6 +7,7 @@ import { useCompareStore } from "@/store/compareStore";
 import { toast } from "sonner";
 import { X, ArrowLeft } from "lucide-react";
 import { formatINR } from "@/lib/utils";
+import { listedCompanyName } from "@/lib/projectCompany";
 import type { Unit, Project } from "@/types";
 
 interface CompareProject extends Project {
@@ -40,9 +41,7 @@ function unitTypes(units: Unit[]) {
 }
 
 function devName(project: CompareProject) {
-  return typeof project.developerId === "object"
-    ? (project.developerId as any).name
-    : "—";
+  return listedCompanyName(project.developerId) || "Company not listed";
 }
 
 // ─── Row helper ───────────────────────────────────────────────────────────────
@@ -144,7 +143,7 @@ export default function ComparePage() {
   }
 
   const rows: { label: string; render: (p: CompareProject) => React.ReactNode }[] = [
-    { label: "Developer", render: (p) => devName(p) || "—" },
+    { label: "Listed company", render: (p) => devName(p) },
     { label: "Location",  render: (p) => `${p.location}, ${p.city}` },
     { label: "RERA No.",  render: (p) => p.reraNumber || "Not listed" },
     { label: "Listing",   render: (p) => (

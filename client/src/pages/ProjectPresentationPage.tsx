@@ -337,7 +337,9 @@ export default function ProjectPresentationPage() {
     );
   }
 
-  const devName = typeof project.developerId === "object" ? (project.developerId as any).name : null;
+  const listedCompanyName = typeof project.developerId === "object"
+    ? project.developerId.companyName?.trim() || project.developerId.developerProfile?.companyName?.trim() || null
+    : null;
   const info = project.presentationInfo;
   const knownPrices = units.map((unit) => unit.price).filter((price) => Number.isFinite(price) && price > 0);
   const priceFrom = project.minPrice ?? (knownPrices.length ? Math.min(...knownPrices) : null);
@@ -486,7 +488,7 @@ export default function ProjectPresentationPage() {
                 )}
               </p>
               <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-xs text-white/55">
-                {devName && <span className="inline-flex items-center gap-1.5"><Building2 size={13} /> by {devName}</span>}
+                {listedCompanyName && <span className="inline-flex items-center gap-1.5"><Building2 size={13} /> by {listedCompanyName}</span>}
                 {project.possessionDate && (
                   <span className="inline-flex items-center gap-1.5 text-emerald-300">
                     <CalendarClock size={13} /> Possession {new Date(project.possessionDate).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}
