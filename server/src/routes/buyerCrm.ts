@@ -1038,10 +1038,10 @@ router.post("/admin/leads/:id/call", requireRole("ADMIN", "EMPLOYEE"), async (re
   } catch (error) {
     const rawProviderError = error instanceof Error ? error.message : "Unknown Exotel provider error.";
     const providerError = rawProviderError
-      .replace(/Bearers+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
-      .replace(/(api[_-]?key|token|authorization)s*[:=]s*["']?[^,s"']+/gi, "$1=[redacted]")
-      .replace(/+?d[ds().-]{7,}d/g, "[phone redacted]")
-      .replace(/s+/g, " ")
+      .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+      .replace(/\b(api[_-]?key|token|authorization)\b\s*[:=]\s*["']?[^,\s"']+/gi, "$1=[redacted]")
+      .replace(/\+?\d[\d\s().-]{7,}\d/g, "[phone redacted]")
+      .replace(/\s+/g, " ")
       .slice(0, 300);
     console.warn("Buyer CRM call request failed at the telephony provider:", providerError);
     await db.insert(calls).values({
