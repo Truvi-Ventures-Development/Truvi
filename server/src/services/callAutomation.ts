@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { and, asc, count, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { getDb } from "../config/db";
 import { getEnv } from "../config/env";
 import {
@@ -27,9 +27,13 @@ const RETRY_DELAY_MS = 2 * 60 * 60 * 1000;
 const STALE_JOB_MS = 15 * 60 * 1000;
 const MAX_RECORDING_BYTES = 100 * 1024 * 1024;
 const MAX_RECORDING_REDIRECTS = 3;
+const BOLNA_RECONCILE_INTERVAL_MS = 45_000;
+const BOLNA_RECONCILE_MAX_AGE_MS = 30 * 60_000;
+const BOLNA_RECONCILE_BATCH_SIZE = 5;
 const TERMINAL_BOLNA_STATUSES = new Set(["completed", "no-answer", "busy", "failed", "canceled", "stopped", "error", "balance-low"]);
 let schedulerStarted = false;
 let schedulerRunning = false;
+let bolnaReconciliationRunning = false;
 
 export type CallAutomationConfigStatus = {
   configured: boolean;
@@ -407,6 +411,7 @@ export async function processCallAutomationQueue(): Promise<void> {
     const settings = await getCallAutomationSettings();
     const config = getCallAutomationConfigStatus();
     const now = new Date();
+    await reconcilePendingBolnaExecutions();
     await db.update(automationJobs).set({
       status: "FAILED",
       lastError: "Worker stopped before recording a provider call ID. Review and retry this lead manually to avoid a duplicate call.",
@@ -506,7 +511,8 @@ function normalizedInterest(data: Record<string, unknown>): InterestLevel {
 }
 
 function callStatusFromBolna(value: unknown): string | null {
-  const status = String(value ?? "").toLowerCase().replace(/_/g, "-");
+  const rawStatus = String(value ?? "").toLowerCase().replace(/_/g, "-");
+  const status = rawStatus.includes(".") ? rawStatus.split(".").pop() ?? rawStatus : rawStatus;
   if (["queued", "scheduled"].includes(status)) return "QUEUED";
   if (["initiated", "created"].includes(status)) return "INITIATED";
   if (status === "ringing") return "RINGING";
@@ -594,7 +600,10 @@ async function archiveRecording(callId: string, rawUrl: string | null): Promise<
 }
 
 function getExecutionId(body: Record<string, any>): string | null {
-  const candidate = body.execution_id ?? body.executionId ?? body.id ?? body.execution?.id ?? body.execution?.execution_id;
+  const candidate = body.execution_id ?? body.executionId ?? body.id ??
+    body.execution?.id ?? body.execution?.execution_id ??
+    body.data?.execution_id ?? body.data?.executionId ??
+    body.data?.execution?.id ?? body.data?.execution?.execution_id;
   return typeof candidate === "string" && candidate.length <= 160 ? candidate : null;
 }
 
@@ -602,7 +611,9 @@ async function fetchExecution(executionId: string): Promise<Record<string, any> 
   try {
     const response = await bolnaRequest(`/executions/${encodeURIComponent(executionId)}`, { method: "GET" });
     return (response.execution && typeof response.execution === "object" ? response.execution : response) as Record<string, any>;
-  } catch {
+  } catch (error) {
+    const diagnostic = sanitizeCallDiagnostic(error instanceof Error ? error.message : String(error ?? ""));
+    console.warn("[call-automation] Could not retrieve Bolna execution:", diagnostic || "No provider detail returned.");
     return null;
   }
 }
@@ -738,16 +749,134 @@ async function scheduleMissedCallRetry(call: typeof calls.$inferSelect): Promise
   await db.update(automationJobs).set({ status: "FAILED", lastError: "Call was unanswered and the retry limit was reached.", updatedAt: new Date() }).where(eq(automationJobs._id, job._id));
 }
 
-/** Apply a token-authenticated Bolna event. The execution API is the source of final transcript data. */
-export async function applyBolnaWebhook(body: Record<string, any>): Promise<void> {
-  const executionId = getExecutionId(body);
-  if (!executionId) return;
+async function persistBolnaExecution(
+  call: typeof calls.$inferSelect,
+  execution: Record<string, any>,
+  status: string,
+): Promise<void> {
   const db = getDb();
-  const [call] = await db.select().from(calls).where(and(eq(calls.provider, "bolna"), eq(calls.providerCallId, executionId))).limit(1);
-  if (!call) return;
-  const nested = body.execution && typeof body.execution === "object" ? body.execution : body;
-  let status = callStatusFromBolna(nested.status ?? body.status ?? body.event ?? body.type);
+  const now = new Date();
+  const durationCandidate = Number(
+    execution.conversation_duration ??
+    execution.conversationDuration ??
+    execution.telephony_data?.duration ??
+    execution.telephonyData?.duration
+  );
+  const durationSec = Number.isFinite(durationCandidate) && durationCandidate > 0
+    ? durationCandidate
+    : call.durationSec;
+  const ended = ["COMPLETED", "NO_ANSWER", "BUSY", "FAILED", "CANCELED", "STOPPED"].includes(status);
+
+  await db.update(calls).set({
+    status: status as any,
+    startedAt: call.startedAt ?? (["IN_PROGRESS", "CALL_DISCONNECTED", "COMPLETED"].includes(status) ? now : null),
+    endedAt: ended ? now : call.endedAt,
+    durationSec,
+    updatedAt: now,
+  }).where(eq(calls._id, call._id));
+
+  if (status === "COMPLETED") {
+    const telephony = execution.telephony_data ?? execution.telephonyData ?? {};
+    const recordingCandidate = telephony.recording_url ?? telephony.recordingUrl ??
+      execution.recording_url ?? execution.recordingUrl ?? null;
+    const recordingUrl = typeof recordingCandidate === "string" ? recordingCandidate : null;
+    const localPath = await archiveRecording(call._id, recordingUrl);
+    await updateInterestedLead({
+      ...call,
+      status: "COMPLETED",
+      startedAt: call.startedAt ?? now,
+      endedAt: now,
+      durationSec,
+      recordingUrl: recordingUrl ?? call.recordingUrl,
+    } as typeof calls.$inferSelect, execution, localPath);
+    return;
+  }
+
+  if (status === "NO_ANSWER" || status === "BUSY") {
+    await scheduleMissedCallRetry({ ...call, status } as typeof calls.$inferSelect);
+    return;
+  }
+
+  if (["FAILED", "CANCELED", "STOPPED"].includes(status) && call.automationJobId) {
+    const providerReason = sanitizeCallDiagnostic(String(
+      execution.error_message ?? execution.error ?? "Provider call ended with " + status.toLowerCase() + "."
+    ));
+    await db.update(automationJobs).set({
+      status: "FAILED",
+      lastError: (providerReason || "Provider call ended with " + status.toLowerCase() + ".").slice(0, 500),
+      updatedAt: now,
+    }).where(eq(automationJobs._id, call.automationJobId));
+  }
+}
+
+/**
+ * Poll a small, recent window of non-terminal Bolna executions. Bolna can emit
+ * call-disconnected before final transcript/recording data is ready; this
+ * reconciler waits for completed even when the final webhook is delayed/missed.
+ */
+async function reconcilePendingBolnaExecutions(): Promise<void> {
+  if (bolnaReconciliationRunning || !getCallAutomationConfigStatus().configured) return;
+  bolnaReconciliationRunning = true;
+  try {
+    const db = getDb();
+    const now = new Date();
+    const eligibleStatuses = ["QUEUED", "INITIATED", "RINGING", "IN_PROGRESS", "CALL_DISCONNECTED"];
+    const rows = await db.select().from(calls)
+      .where(and(
+        eq(calls.provider, "bolna"),
+        inArray(calls.status, eligibleStatuses as any),
+        isNotNull(calls.providerCallId),
+        gte(calls.createdAt, new Date(now.getTime() - BOLNA_RECONCILE_MAX_AGE_MS)),
+        lte(calls.updatedAt, new Date(now.getTime() - BOLNA_RECONCILE_INTERVAL_MS)),
+      ))
+      .orderBy(asc(calls.updatedAt))
+      .limit(BOLNA_RECONCILE_BATCH_SIZE);
+
+    for (const call of rows) {
+      if (!call.providerCallId) continue;
+      const execution = await fetchExecution(call.providerCallId);
+      if (!execution) {
+        await db.update(calls).set({ updatedAt: new Date() }).where(eq(calls._id, call._id));
+        continue;
+      }
+      const status = callStatusFromBolna(execution.status);
+      if (!status) {
+        await db.update(calls).set({ updatedAt: new Date() }).where(eq(calls._id, call._id));
+        continue;
+      }
+      await persistBolnaExecution(call, execution, status);
+    }
+  } catch (error) {
+    const diagnostic = sanitizeCallDiagnostic(error instanceof Error ? error.message : String(error ?? ""));
+    console.warn("[call-automation] Bolna execution reconciliation failed:", diagnostic);
+  } finally {
+    bolnaReconciliationRunning = false;
+  }
+}
+
+/** Apply a token-authenticated Bolna event. Final execution data is persisted only when completed. */
+export async function applyBolnaWebhook(body: Record<string, any>): Promise<void> {
+  const data = body.data && typeof body.data === "object" ? body.data : body;
+  const executionId = getExecutionId({ ...body, ...data });
+  if (!executionId) {
+    console.warn("[call-automation] Bolna webhook did not contain an execution ID.");
+    return;
+  }
+  const db = getDb();
+  const [call] = await db.select().from(calls)
+    .where(and(eq(calls.provider, "bolna"), eq(calls.providerCallId, executionId)))
+    .limit(1);
+  if (!call) {
+    console.warn("[call-automation] Bolna webhook execution did not match a Truvi call.");
+    return;
+  }
+
+  const nested = data.execution && typeof data.execution === "object" ? data.execution : data;
+  let status = callStatusFromBolna(nested.status ?? data.status ?? body.status ?? data.event ?? body.event ?? data.type ?? body.type);
   let execution = nested as Record<string, any>;
+
+  // A call-disconnected event is emitted before Bolna finalizes transcript and
+  // recording data. Read once here; the scheduled reconciler continues polling.
   if (!status || status === "COMPLETED" || status === "CALL_DISCONNECTED") {
     const finalized = await fetchExecution(executionId);
     if (finalized) {
@@ -755,24 +884,16 @@ export async function applyBolnaWebhook(body: Record<string, any>): Promise<void
       status = callStatusFromBolna(finalized.status) ?? status;
     }
   }
-  if (!status) return;
-  await db.update(calls).set({
-    status: status as any,
-    startedAt: call.startedAt ?? (status === "IN_PROGRESS" ? new Date() : null),
-    endedAt: ["COMPLETED", "NO_ANSWER", "BUSY", "FAILED", "CANCELED", "STOPPED"].includes(status) ? new Date() : call.endedAt,
-    updatedAt: new Date(),
-  }).where(eq(calls._id, call._id));
-  if (status === "COMPLETED") {
-    const telephony = execution.telephony_data ?? execution.telephonyData ?? {};
-    const recordingUrl = telephony.recording_url ?? telephony.recordingUrl ?? execution.recording_url ?? execution.recordingUrl ?? null;
-    const localPath = await archiveRecording(call._id, typeof recordingUrl === "string" ? recordingUrl : null);
-    await updateInterestedLead({ ...call, status: "COMPLETED", recordingUrl: recordingUrl ?? call.recordingUrl } as typeof calls.$inferSelect, execution, localPath);
-  } else if (status === "NO_ANSWER" || status === "BUSY") {
-    await scheduleMissedCallRetry(call);
-  } else if (["FAILED", "CANCELED", "STOPPED"].includes(status) && call.automationJobId) {
-    await db.update(automationJobs).set({ status: "FAILED", lastError: `Provider call ended with ${status.toLowerCase()}.`, updatedAt: new Date() })
-      .where(eq(automationJobs._id, call.automationJobId));
+  if (!status) {
+    console.warn("[call-automation] Bolna webhook contained an unrecognized call status.");
+    return;
   }
+  await persistBolnaExecution(call, execution, status);
+}
+
+/** Publicly safe status helper for webhook diagnostics and tests. */
+export function normalizeBolnaExecutionStatus(value: unknown): string | null {
+  return callStatusFromBolna(value);
 }
 
 export async function getPrivateRecording(relativePath: string | null): Promise<{ path: string; mimeType: string } | null> {

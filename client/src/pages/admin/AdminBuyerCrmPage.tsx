@@ -378,6 +378,15 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
     }
   }, [tab, loadCalls, loadCallAutomation]);
 
+  useEffect(() => {
+    if (tab !== "calls") return;
+    const refreshId = window.setInterval(() => {
+      void loadCalls();
+      void loadCallAutomation();
+    }, 15_000);
+    return () => window.clearInterval(refreshId);
+  }, [tab, loadCalls, loadCallAutomation]);
+
   async function setAutoCalling(enabled: boolean) {
     setAutomationSaving(true);
     try {
@@ -2039,11 +2048,9 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                         <p>{c.projectName || <span className="text-muted-foreground">—</span>}</p>
                         {c.leadName && <p className="mt-1 text-xs text-muted-foreground">Buyer: {c.leadName}</p>}
                         {c.aiSummary && <p className="mt-1 max-w-sm text-[11px] font-normal text-muted-foreground">{c.aiSummary}</p>}
-                        {c.hasTranscript && (
-                          <button type="button" onClick={() => void loadCallDetail(c.id)} disabled={callDetailLoadingId === c.id} className="mt-1 text-[11px] font-medium text-sky-300 hover:text-sky-200 disabled:opacity-50">
-                            {callDetailLoadingId === c.id ? "Loading transcript…" : callDetail?.id === c.id ? "Refresh transcript" : "View transcript"}
-                          </button>
-                        )}
+                        <button type="button" onClick={() => void loadCallDetail(c.id)} disabled={callDetailLoadingId === c.id} className="mt-1 text-[11px] font-medium text-sky-300 hover:text-sky-200 disabled:opacity-50">
+                          {callDetailLoadingId === c.id ? "Loading call details…" : callDetail?.id === c.id ? "Refresh call details" : c.hasTranscript ? "View transcript" : "View call details"}
+                        </button>
                       </td>
                       <td className="p-3">{c.employeeName || c.cpName || "Staff"}</td>
                       <td className="p-3">{c.leadName || c.developerName || "Lead / Developer"}</td>
@@ -2084,7 +2091,15 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                             {playingId === c.id ? "Pause" : "Play"}
                           </button>
                         ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
+                          <span className="text-xs text-muted-foreground">
+                            {c.status === "COMPLETED"
+                              ? "No recording returned"
+                              : c.status === "CALL_DISCONNECTED"
+                                ? "Finalizing…"
+                                : ["QUEUED", "INITIATED", "RINGING", "IN_PROGRESS"].includes(c.status)
+                                  ? "Awaiting call"
+                                  : "Unavailable"}
+                          </span>
                         )}
                       </td>
                     </tr>
@@ -2099,8 +2114,8 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                 <h3 className="text-sm font-semibold">AI call notes & transcript</h3>
                 <button type="button" onClick={() => setCallDetail(null)} className="rounded-lg border border-white/10 px-2.5 py-1 text-xs hover:bg-white/5">Close</button>
               </div>
-              {callDetail.aiSummary && <p className="text-sm text-muted-foreground">{callDetail.aiSummary}</p>}
-              <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-xl border border-white/10 bg-black/20 p-3 text-xs leading-relaxed text-muted-foreground">{callDetail.transcript || "No transcript was returned by the provider."}</pre>
+              <p className="text-sm text-muted-foreground">{callDetail.aiSummary || "AI summary is not available yet. Refresh after Bolna marks the call completed."}</p>
+              <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-xl border border-white/10 bg-black/20 p-3 text-xs leading-relaxed text-muted-foreground">{callDetail.transcript || "Transcript is not available yet. It is saved after Bolna finalizes the execution."}</pre>
               {callDetail.extractedData && Object.keys(callDetail.extractedData).length > 0 && (
                 <details className="text-xs">
                   <summary className="cursor-pointer text-sky-300">Structured call answers</summary>
