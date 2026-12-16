@@ -900,6 +900,19 @@ router.patch("/admin/leads/:id", requireRole("ADMIN", "EMPLOYEE"), async (req: A
   const [lead] = await db.update(buyerCrmLeads).set(update).where(eq(buyerCrmLeads._id, current._id)).returning();
   if (d.contactConsent === false && current.contactConsent) await cancelPendingLeadCalls(current._id);
 
+  const consentIsNowComplete = Boolean(
+    lead.contactConsent && lead.contactConsentAt && lead.consentBasis?.trim()
+  );
+  const consentWasIncomplete = !current.contactConsent || !current.contactConsentAt || !current.consentBasis?.trim();
+  if (consentIsNowComplete && consentWasIncomplete) {
+    await enqueueAutonomousLeadCall(lead._id, true).catch((error) => {
+      console.warn(
+        "Could not enqueue the newly consented buyer lead for AI calling.",
+        error instanceof Error ? error.message : "Unknown queue error."
+      );
+    });
+  }
+
   const activities: Array<{ type: string; content: string }> = [];
   if (d.status && d.status !== current.status) activities.push({ type: "STATUS", content: `Status changed from ${current.status} to ${d.status}.` });
   if (d.projectId !== undefined && d.projectId !== current.projectId) activities.push({ type: "PROJECT", content: d.projectId ? "Linked to a project." : "Project link removed; this is now a broader requirement." });
@@ -1022,8 +1035,15 @@ router.post("/admin/leads/:id/call", requireRole("ADMIN", "EMPLOYEE"), async (re
     });
     providerCallId = result.providerCallId;
     status = result.status;
-  } catch {
-    console.warn("Buyer CRM call request failed at the telephony provider.");
+  } catch (error) {
+    const rawProviderError = error instanceof Error ? error.message : "Unknown Exotel provider error.";
+    const providerError = rawProviderError
+      .replace(/Bearers+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+      .replace(/(api[_-]?key|token|authorization)s*[:=]s*["']?[^,s"']+/gi, "$1=[redacted]")
+      .replace(/+?d[ds().-]{7,}d/g, "[phone redacted]")
+      .replace(/s+/g, " ")
+      .slice(0, 300);
+    console.warn("Buyer CRM call request failed at the telephony provider:", providerError);
     await db.insert(calls).values({
       projectId: lead.projectId,
       buyerCrmLeadId: lead._id,
