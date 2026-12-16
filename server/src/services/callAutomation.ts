@@ -763,7 +763,7 @@ async function persistBolnaExecution(
     execution.telephonyData?.duration
   );
   const durationSec = Number.isFinite(durationCandidate) && durationCandidate > 0
-    ? durationCandidate
+    ? Math.round(durationCandidate)
     : call.durationSec;
   const ended = ["COMPLETED", "NO_ANSWER", "BUSY", "FAILED", "CANCELED", "STOPPED"].includes(status);
 
