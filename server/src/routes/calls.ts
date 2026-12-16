@@ -176,7 +176,7 @@ router.post("/calls/webhook/bolna", async (req, res) => {
     return res.json({ ok: true });
   } catch (error) {
     console.warn("Bolna call webhook processing failed.", error instanceof Error ? error.message : "");
-    return res.status(200).json({ ok: true });
+    return res.status(500).json({ error: "Bolna call webhook processing failed." });
   }
 });
 
