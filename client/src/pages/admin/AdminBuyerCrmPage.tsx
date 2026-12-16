@@ -937,6 +937,8 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
   const sourceCounts = useMemo(() => new Map((summary?.bySource ?? []).map((row) => [row.source, row.total])), [summary]);
   const crm = summary?.leads;
   const isAdmin = summary?.userPermissions?.isAdmin ?? true;
+  const aiCallRows = callRows.filter((row) => row.provider === "bolna");
+  const websiteCallRows = callRows.filter((row) => row.provider !== "bolna");
 
   return (
     <main className="buyer-crm min-h-screen space-y-5 bg-background p-4 text-foreground sm:p-6 md:p-8">
@@ -1930,29 +1932,34 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
             </section>
           )}
 
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div className={`${panelClass} p-4`}>
-              <p className="text-2xl font-bold">{callRows.length}</p>
-              <p className="text-xs text-muted-foreground mt-1">Total Placed Calls</p>
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className={`${panelClass} p-4`}>
+                <p className="text-2xl font-bold">{aiCallRows.length}</p>
+                <p className="text-xs text-muted-foreground mt-1">Total Bolna AI Calls</p>
+              </div>
+              <div className={`${panelClass} p-4`}>
+                <p className="text-2xl font-bold text-emerald-400">
+                  {aiCallRows.filter((r) => ["CONNECTED", "COMPLETED", "IN_PROGRESS"].includes(r.status)).length}
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">AI Connected</p>
+              </div>
+              <div className={`${panelClass} p-4`}>
+                <p className="text-2xl font-bold text-amber-400">
+                  {aiCallRows.filter((r) => ["MISSED", "NO_ANSWER", "BUSY"].includes(r.status)).length}
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">AI Missed / Busy</p>
+              </div>
+              <div className={`${panelClass} p-4`}>
+                <p className="text-2xl font-bold text-rose-400">
+                  {aiCallRows.filter((r) => ["FAILED", "CANCELED"].includes(r.status)).length}
+                </p>
+                <p className="text-xs text-muted-foreground mt-1">AI Failed</p>
+              </div>
             </div>
-            <div className={`${panelClass} p-4`}>
-              <p className="text-2xl font-bold text-emerald-400">
-                {callRows.filter((r) => ["CONNECTED", "COMPLETED", "IN_PROGRESS"].includes(r.status)).length}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">Connected</p>
-            </div>
-            <div className={`${panelClass} p-4`}>
-              <p className="text-2xl font-bold text-amber-400">
-                {callRows.filter((r) => ["MISSED", "NO_ANSWER", "BUSY"].includes(r.status)).length}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">Missed / Busy</p>
-            </div>
-            <div className={`${panelClass} p-4`}>
-              <p className="text-2xl font-bold text-rose-400">
-                {callRows.filter((r) => ["FAILED", "CANCELED"].includes(r.status)).length}
-              </p>
-              <p className="text-xs text-muted-foreground mt-1">Failed</p>
-            </div>
+            <p className="text-xs text-muted-foreground">
+              Separate manual website calls (Exotel): <span className="font-semibold text-foreground">{websiteCallRows.length}</span>
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

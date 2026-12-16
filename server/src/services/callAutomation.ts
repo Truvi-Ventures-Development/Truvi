@@ -157,7 +157,7 @@ export async function enqueueAutonomousLeadCall(leadId: string, leadHasConsent: 
     leadId,
     jobType: "AI_CALL",
     status: "PENDING",
-    dedupeKey: `lead-ai-call:${leadId}`,
+    dedupeKey: `lead-ai-call:${leadId}:${lead.contactConsentAt.getTime()}`,
     runAt: nextAllowedCallAt(new Date(), 30_000, settings.workingStart, settings.workingEnd),
     maxAttempts: 2,
     payload: { trigger: "new_lead", manual: false },
@@ -217,24 +217,50 @@ function bolnaApiUrl(pathname: string): string {
   return `https://api.bolna.ai${pathname}`;
 }
 
+function sanitizeCallDiagnostic(value: string): string {
+  return value
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [redacted]")
+    .replace(/\b(api[_-]?key|token|authorization)\b\s*[:=]\s*["']?[^,\s"']+/gi, "$1=[redacted]")
+    .replace(/\+?\d[\d\s().-]{7,}\d/g, "[phone redacted]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 400);
+}
+
 async function bolnaRequest(pathname: string, init?: RequestInit): Promise<Record<string, any>> {
   const apiKey = getEnv().voiceAi.bolnaApiKey;
   if (!apiKey) throw new Error("Bolna calling is not configured.");
   const response = await fetch(bolnaApiUrl(pathname), {
     ...init,
     headers: {
-      Authorization: `Bearer ${apiKey}`,
+      Authorization: "Bearer " + apiKey,
       Accept: "application/json",
       "Content-Type": "application/json",
       ...(init?.headers ?? {}),
     },
     signal: AbortSignal.timeout(20_000),
   });
-  const body = await response.json().catch(() => ({})) as Record<string, any>;
-  if (!response.ok) {
-    console.warn(`[call-automation] Bolna returned HTTP ${response.status}.`);
-    throw new Error(response.status === 429 ? "The calling provider is rate limiting requests." : "The calling provider rejected the request.");
+
+  const responseText = await response.text().catch(() => "");
+  let body: Record<string, any> = {};
+  if (responseText) {
+    try {
+      const parsed = JSON.parse(responseText);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) body = parsed;
+    } catch {
+      // Some provider failures return plain text rather than JSON.
+    }
   }
+
+  if (!response.ok) {
+    const detailValue = body.message ?? body.detail ?? body.description ??
+      (typeof body.error === "string" ? body.error : body.error?.message);
+    const detail = typeof detailValue === "string" ? detailValue : responseText;
+    const diagnostic = sanitizeCallDiagnostic(detail);
+    const reason = diagnostic || (response.status === 429 ? "rate limit exceeded" : "no provider error detail returned");
+    throw new Error("Bolna HTTP " + response.status + ": " + reason);
+  }
+
   return body;
 }
 
@@ -341,7 +367,8 @@ async function callBolna(job: IAutomationJob): Promise<void> {
       content: "Truvi AI calling assistant queued a consented lead call. The result and transcript will appear here when the call is finished.",
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Provider call request failed.";
+    const rawMessage = error instanceof Error ? error.message : "Provider call request failed.";
+    const message = sanitizeCallDiagnostic(rawMessage) || "Provider call request failed.";
     const permissionWithdrawn = /permission was withdrawn/i.test(message);
     await db.update(calls).set({ status: permissionWithdrawn ? "CANCELED" : "FAILED", endedAt: new Date(), updatedAt: new Date() }).where(eq(calls._id, call._id));
     await db.update(automationJobs).set({
@@ -349,7 +376,7 @@ async function callBolna(job: IAutomationJob): Promise<void> {
       lastError: message.slice(0, 500),
       updatedAt: new Date(),
     }).where(eq(automationJobs._id, job._id));
-    console.warn("[call-automation] Could not start the queued AI call.");
+    console.warn("[call-automation] Could not start the queued AI call:", message);
   }
 }
 
@@ -357,7 +384,11 @@ async function claimDueJobs(): Promise<IAutomationJob[]> {
   const db = getDb();
   return db.transaction(async (tx) => {
     const rows = await tx.select().from(automationJobs)
-      .where(and(eq(automationJobs.status, "PENDING"), lte(automationJobs.runAt, new Date())))
+      .where(and(
+        eq(automationJobs.jobType, "AI_CALL"),
+        eq(automationJobs.status, "PENDING"),
+        lte(automationJobs.runAt, new Date()),
+      ))
       .orderBy(asc(automationJobs.runAt)).limit(5)
       .for("update", { skipLocked: true });
     if (!rows.length) return [];
@@ -380,19 +411,28 @@ export async function processCallAutomationQueue(): Promise<void> {
       status: "FAILED",
       lastError: "Worker stopped before recording a provider call ID. Review and retry this lead manually to avoid a duplicate call.",
       updatedAt: now,
-    }).where(and(eq(automationJobs.status, "RUNNING"), lte(automationJobs.updatedAt, new Date(now.getTime() - STALE_JOB_MS))));
+    }).where(and(
+      eq(automationJobs.jobType, "AI_CALL"),
+      eq(automationJobs.status, "RUNNING"),
+      lte(automationJobs.updatedAt, new Date(now.getTime() - STALE_JOB_MS)),
+    ));
     if (!config.configured) return;
     if (!settings.autoCallNewLeads) {
       const manualJobCondition = sql`${automationJobs.payload} ->> 'manual' = 'true'`;
       await db.update(automationJobs).set({ status: "CANCELED", lastError: "Automatic calling is disabled.", updatedAt: now })
-        .where(and(eq(automationJobs.status, "PENDING"), sql`NOT (${manualJobCondition})`));
+        .where(and(
+          eq(automationJobs.jobType, "AI_CALL"),
+          eq(automationJobs.status, "PENDING"),
+          sql`NOT (${manualJobCondition})`,
+        ));
     }
     const jobs = await claimDueJobs();
     for (const job of jobs) {
       await callBolna(job);
     }
   } catch (error) {
-    console.warn("[call-automation] Queue sweep failed.", error instanceof Error ? error.message : "");
+    const diagnostic = sanitizeCallDiagnostic(error instanceof Error ? error.message : String(error ?? ""));
+    console.warn("[call-automation] Queue sweep failed.", diagnostic);
   } finally {
     schedulerRunning = false;
   }
@@ -410,8 +450,8 @@ export async function getCallAutomationDashboard() {
   const db = getDb();
   const settings = await getCallAutomationSettings();
   const config = getCallAutomationConfigStatus();
-  const [pending] = await db.select({ count: count() }).from(automationJobs).where(eq(automationJobs.status, "PENDING"));
-  const [failed] = await db.select({ count: count() }).from(automationJobs).where(eq(automationJobs.status, "FAILED"));
+  const [pending] = await db.select({ count: count() }).from(automationJobs).where(and(eq(automationJobs.jobType, "AI_CALL"), eq(automationJobs.status, "PENDING")));
+  const [failed] = await db.select({ count: count() }).from(automationJobs).where(and(eq(automationJobs.jobType, "AI_CALL"), eq(automationJobs.status, "FAILED")));
   const followUpLeads = await db.select({
     _id: buyerCrmLeads._id,
     fullName: buyerCrmLeads.fullName,
