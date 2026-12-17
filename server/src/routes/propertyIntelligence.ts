@@ -10,6 +10,7 @@ import {
   projectPhases,
   projectRegulatoryApprovals,
   projectVerificationHistory,
+  legalDocuments,
   projects,
   units,
 } from "../db/schema";
