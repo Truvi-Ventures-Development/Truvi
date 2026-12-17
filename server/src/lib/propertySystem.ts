@@ -3,7 +3,10 @@
  * public field-level access filtering. Existing projectType and unit status
  * values remain valid; subcategories and subtype facts are additive metadata.
  */
+import { EXTENDED_CATEGORY_AMENITIES, EXTENDED_PROPERTY_CATEGORIES } from "./propertySystemExtended";
+
 export type PropertyAccessTier = "GUEST" | "REGISTERED" | "PREMIUM";
+export type PropertyFieldAccessTier = PropertyAccessTier | "INTERNAL";
 export type PropertyFieldScope = "PROJECT" | "UNIT";
 export type PropertyFieldType = "text" | "textarea" | "number" | "boolean" | "date" | "select";
 
@@ -15,7 +18,7 @@ export interface PropertyFieldDefinition {
   required?: boolean;
   unit?: string;
   options?: string[];
-  access: PropertyAccessTier;
+  access: PropertyFieldAccessTier;
   group: string;
 }
 
@@ -256,12 +259,7 @@ const genericCategory = (
 export const PROPERTY_CATEGORIES: PropertyCategory[] = [
   residential,
   { id: "COMMERCIAL", label: "Commercial", projectType: "COMMERCIAL", subcategories: commercialSubtypes.map(([id, label]) => ({ id, label, minProjectPhotos: 3, minUnitPhotos: 5, fields: [...commercialFields, ...(commercialSubtypeFields[id] ?? [])] })) },
-  genericCategory("INDUSTRIAL", "Industrial", "INDUSTRIAL", [["INDUSTRIAL_SITE", "Industrial site / facility"]], "Industrial subtype detail was unavailable in the source conversation; add the specific subtype and attributes through custom property fields."),
-  genericCategory("INSTITUTIONAL", "Institutional", "INSTITUTIONAL", [["INSTITUTIONAL_SITE", "Institutional property"]], "Institutional subtype detail was unavailable in the source conversation; the metadata model accepts additional fields."),
-  genericCategory("HOSPITALITY", "Hospitality", "HOSPITALITY", [["HOSPITALITY_PROPERTY", "Hospitality property"]], "Hospitality subtype detail was unavailable in the source conversation; the metadata model accepts additional fields."),
-  genericCategory("LAND_AGRICULTURE", "Land & Agriculture", "LAND", [["AGRICULTURAL_LAND", "Agricultural land"], ["LAND_PARCEL", "Land parcel"]], "Land/agriculture subtype detail was unavailable in the source conversation; the metadata model accepts additional fields."),
-  genericCategory("MIXED_USE", "Mixed-use Development", "MIXED_USE", [["MIXED_USE_PROJECT", "Mixed-use development"]], "A mixed-use project can carry multiple component uses in propertyDetails."),
-  genericCategory("REDEVELOPMENT", "Special Situation & Redevelopment", "REDEVELOPMENT", [["REDEVELOPMENT_PROJECT", "Redevelopment / special situation"]], "Specific source fields were unavailable; add them as custom property fields."),
+  ...EXTENDED_PROPERTY_CATEGORIES,
 ];
 
 export const PROPERTY_SHARED_FIELDS: PropertyFieldDefinition[] = [
@@ -425,11 +423,24 @@ export const DEFAULT_PROPERTY_CATALOG: PropertyCatalog = {
   amenityStatuses: ["AVAILABLE", "NOT_AVAILABLE", "PLANNED", "UNDER_DEVELOPMENT", "CHARGEABLE", "UNVERIFIED"],
 };
 
-const accessRank: Record<PropertyAccessTier, number> = { GUEST: 0, REGISTERED: 1, PREMIUM: 2 };
+const accessRank: Record<PropertyFieldAccessTier, number> = { GUEST: 0, REGISTERED: 1, PREMIUM: 2, INTERNAL: 99 };
+
+// Preserve legacy IDs stored on existing project records while the catalogue
+// presents detailed subtype names from the new category specifications.
+const LEGACY_SUBCATEGORY_ALIASES: Record<string, string> = {
+  INDUSTRIAL_SITE: "INDUSTRIAL_PLOTS",
+  INSTITUTIONAL_SITE: "HOSPITALS",
+  HOSPITALITY_PROPERTY: "HOTELS",
+  LAND_PARCEL: "RAW_LAND",
+  MIXED_USE_PROJECT: "MIXED_USE_TOWNSHIP",
+  REDEVELOPMENT_PROJECT: "REDEVELOPMENT",
+};
 
 export function getSubcategory(categoryId?: string | null, subcategoryId?: string | null, catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG): PropertySubcategory | undefined {
   if (!categoryId || !subcategoryId) return undefined;
-  return catalog.categories.find((category) => category.id === categoryId)?.subcategories.find((subcategory) => subcategory.id === subcategoryId);
+  const subcategories = catalog.categories.find((category) => category.id === categoryId)?.subcategories ?? [];
+  return subcategories.find((subcategory) => subcategory.id === subcategoryId)
+    ?? subcategories.find((subcategory) => subcategory.id === LEGACY_SUBCATEGORY_ALIASES[subcategoryId]);
 }
 
 export function resolvePropertyCategoryId(projectType?: string | null, subcategoryId?: string | null, catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG): string | undefined {
