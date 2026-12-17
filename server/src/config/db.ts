@@ -6,6 +6,55 @@ import { seedPropertyCatalogDefaults } from "../lib/propertyCatalogStore";
 
 let isConnected = false;
 let connectionError: Error | null = null;
+let connectionPhase: "idle" | "connection" | "schema" | "founder_provisioning" | "ready" = "idle";
+let connectionErrorCode: string | null = null;
+let propertyCatalogReady = false;
+let propertyCatalogError: Error | null = null;
+let propertyCatalogBootstrapPromise: Promise<void> | null = null;
+
+/**
+ * Property catalogue defaults are a product-data bootstrap, not a prerequisite
+ * for signing in or using existing account data. Run it after the database is
+ * online and retry independently so one catalogue migration issue cannot leave
+ * every /api route (including /api/auth/login) stuck behind database_starting.
+ */
+function startPropertyCatalogBootstrap(db: Db): void {
+  if (propertyCatalogReady || propertyCatalogBootstrapPromise) return;
+
+  propertyCatalogBootstrapPromise = (async () => {
+    const retryDelays = [0, 5_000, 15_000, 30_000];
+    for (let attempt = 0; attempt < retryDelays.length; attempt += 1) {
+      if (retryDelays[attempt] > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, retryDelays[attempt]));
+      }
+      try {
+        await seedPropertyCatalogDefaults(db);
+        propertyCatalogReady = true;
+        propertyCatalogError = null;
+        console.log("[startup] Property catalogue bootstrap completed.");
+        return;
+      } catch (error) {
+        propertyCatalogError = error instanceof Error ? error : new Error(String(error));
+        console.error(
+          `[startup] Property catalogue bootstrap attempt ${attempt + 1}/${retryDelays.length} failed:`,
+          propertyCatalogError.message,
+        );
+      }
+    }
+    console.error("[startup] Property catalogue is still unavailable after retries; database-backed authentication remains online.");
+  })().finally(() => {
+    propertyCatalogBootstrapPromise = null;
+  });
+}
+
+/** Safe readiness details for health checks; never returns connection strings or SQL error messages. */
+export function getPropertyCatalogStatus(): { ready: boolean; errorCode: string | null } {
+  const error = propertyCatalogError as (Error & { code?: unknown }) | null;
+  return {
+    ready: propertyCatalogReady,
+    errorCode: typeof error?.code === "string" ? error.code : null,
+  };
+}
 
 /**
  * Idempotent, additive schema reconciliation run on every boot so a deploy
@@ -2406,31 +2455,50 @@ export async function connectDB(url: string): Promise<boolean> {
   if (isConnected) return true;
 
   if (!url || url.trim() === "") {
+    connectionPhase = "connection";
     connectionError = new Error("No DATABASE_URL configured. Set it in server/.env to enable the database-backed API routes.");
+    connectionErrorCode = "DATABASE_URL_MISSING";
     console.warn(connectionError.message);
     return false;
   }
 
   try {
+    connectionPhase = "connection";
+    connectionError = null;
+    connectionErrorCode = null;
     const db = connectDb(url);
     await db.execute("select 1");
+
+    connectionPhase = "schema";
     await ensureSchema(db);
-    // Add new category/subcategory/field definitions without overwriting any
-    // administrator-customised catalogue records or existing property data.
-    await seedPropertyCatalogDefaults(db);
-    // Provision the default Founder (CEO OS) account if it doesn't exist yet, so
-    // a fresh deploy is reachable without running the destructive seed.
+
+    connectionPhase = "founder_provisioning";
+    // Founder provisioning is part of the account foundation, but missing
+    // founder passwords must never prevent existing users from signing in.
+    // ensureDefaultFounder() already skips new founders with no password.
     await ensureDefaultFounder(db);
+
+    // Mark the core application database ready before running non-auth product
+    // catalogue seeding. The catalogue seed is transactional and retries on its
+    // own; login, refresh and other existing APIs must not be held hostage by it.
     isConnected = true;
+    connectionPhase = "ready";
     connectionError = null;
+    connectionErrorCode = null;
     console.log("Supabase (Postgres) connected");
+
+    startPropertyCatalogBootstrap(db);
     return true;
   } catch (error) {
     connectionError = error instanceof Error ? error : new Error(String(error));
+    const dbError = error as { code?: unknown };
+    connectionErrorCode = typeof dbError?.code === "string" ? dbError.code : null;
     isConnected = false;
     await closeDb();
     if (error instanceof FounderProvisioningConfigError) throw error;
-    console.warn(`Database connection unavailable; continuing without it: ${connectionError.message}`);
+    console.warn(
+      `Database connection unavailable during ${connectionPhase}; continuing without it: ${connectionError.message}`,
+    );
     return false;
   }
 }
@@ -2442,10 +2510,17 @@ export async function disconnectDB(): Promise<void> {
   connectionError = null;
 }
 
-export function getDatabaseStatus(): { connected: boolean; error: string | null } {
+export function getDatabaseStatus(): {
+  connected: boolean;
+  error: string | null;
+  phase: "idle" | "connection" | "schema" | "founder_provisioning" | "ready";
+  errorCode: string | null;
+} {
   return {
     connected: isConnected,
     error: connectionError?.message ?? null,
+    phase: connectionPhase,
+    errorCode: connectionErrorCode,
   };
 }
 
