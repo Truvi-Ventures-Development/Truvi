@@ -102,7 +102,7 @@ interface CatalogueField {
   unit?: string;
   options?: string[];
   group: string;
-  access: "GUEST" | "REGISTERED" | "PREMIUM";
+  access: "GUEST" | "REGISTERED" | "PREMIUM" | "INTERNAL";
 }
 interface CatalogueSubcategory {
   id: string;
@@ -116,6 +116,7 @@ interface PropertyCatalogue {
   sharedFields: CatalogueField[];
   amenities: Array<{ id: string; label: string; group: string; statuses: string[] }>;
   commercialAmenities?: Array<{ id: string; label: string; group: string; statuses: string[] }>;
+  categoryAmenities?: Record<string, Array<{ id: string; label: string; group: string; statuses: string[] }>>;
   mediaGuidelines?: {
     projectPhotosMinimum: number;
     maximumImagesPerGallery: number;
@@ -298,9 +299,14 @@ export default function NewProjectPage() {
       ? catalogue?.categories.find((category) => category.id === "RESIDENTIAL")
       : undefined);
   const selectedSubcategory = selectedCategory?.subcategories.find((subcategory) => subcategory.id === form.subcategory);
-  const availableAmenities = selectedCategory?.id === "COMMERCIAL"
-    ? catalogue?.commercialAmenities ?? catalogue?.amenities ?? []
-    : catalogue?.amenities ?? [];
+  const categoryAmenitySet = selectedCategory
+    ? catalogue?.categoryAmenities?.[selectedCategory.id]
+    : undefined;
+  const availableAmenities = categoryAmenitySet?.length
+    ? categoryAmenitySet
+    : selectedCategory?.id === "COMMERCIAL"
+      ? catalogue?.commercialAmenities ?? catalogue?.amenities ?? []
+      : catalogue?.amenities ?? [];
   const propertyFields = [...(catalogue?.sharedFields ?? []), ...(selectedSubcategory?.fields ?? [])]
     .filter((field, index, fields) => field.scope === "PROJECT" && field.key !== "amenities" && fields.findIndex((item) => item.key === field.key) === index);
   const propertyFieldGroups = [...new Set(propertyFields.map((field) => field.group))];
