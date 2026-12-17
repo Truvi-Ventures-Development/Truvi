@@ -78,6 +78,7 @@ import employerRoutes from "./routes/employers";
 import employeeRoutes from "./routes/employees";
 import marketingOsRoutes from "./routes/marketingOs";
 import inventoryRoutes from "./routes/inventory";
+import propertyIntelligenceRoutes from "./routes/propertyIntelligence";
 import enquiryRoutes from "./routes/enquiries";
 import investorConversationRoutes from "./routes/investorConversations";
 import investRoutes from "./routes/invest";
@@ -309,6 +310,7 @@ export function createApp() {
   app.use("/api/employees", employeeRoutes);
   app.use("/api/marketing-os", marketingOsRoutes);
   app.use("/api/inventory", inventoryRoutes);
+  app.use("/api/property-intelligence", propertyIntelligenceRoutes);
   app.use("/api/enquiries", enquiryRoutes);
   app.use("/api/investor-conversations", investorConversationRoutes);
   app.use("/api/invest", investRoutes);
