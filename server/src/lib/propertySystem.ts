@@ -447,8 +447,17 @@ export function getSubcategory(categoryId?: string | null, subcategoryId?: strin
 }
 
 export function resolvePropertyCategoryId(projectType?: string | null, subcategoryId?: string | null, catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG): string | undefined {
-  if (subcategoryId && catalog.categories.some((category) => category.subcategories.some((subcategory) => subcategory.id === subcategoryId))) {
-    return catalog.categories.find((category) => category.subcategories.some((subcategory) => subcategory.id === subcategoryId))?.id;
+  if (subcategoryId) {
+    const exact = catalog.categories.find((category) =>
+      category.subcategories.some((subcategory) => subcategory.id === subcategoryId));
+    if (exact) return exact.id;
+
+    const legacyTarget = LEGACY_SUBCATEGORY_ALIASES[subcategoryId];
+    if (legacyTarget) {
+      const aliased = catalog.categories.find((category) =>
+        category.subcategories.some((subcategory) => subcategory.id === legacyTarget));
+      if (aliased) return aliased.id;
+    }
   }
   if (projectType === "APARTMENT" || projectType === "VILLA" || projectType === "PLOTTED") return "RESIDENTIAL";
   return catalog.categories.find((category) => category.projectType === projectType)?.id;
