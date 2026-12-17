@@ -25,7 +25,7 @@ export default function AdminPropertyIntelligencePage() {
   const [loading, setLoading] = useState(true);
   const [structureLoading, setStructureLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [tab, setTab] = useState<"STRUCTURE" | "INVENTORY" | "LEGAL">("STRUCTURE");
+  const [tab, setTab] = useState<"STRUCTURE" | "INVENTORY" | "LEGAL" | "ACCESS">("STRUCTURE");
   const [phaseName, setPhaseName] = useState("");
   const [phaseCode, setPhaseCode] = useState("");
   const [blockName, setBlockName] = useState("");
