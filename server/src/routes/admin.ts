@@ -1840,7 +1840,7 @@ const propertyFieldSchema = z.object({
   required: z.boolean().optional(),
   unit: z.string().max(40).optional(),
   options: z.array(z.string().max(100)).max(100).optional(),
-  access: z.enum(["GUEST", "REGISTERED", "PREMIUM"]),
+  access: z.enum(["GUEST", "REGISTERED", "PREMIUM", "INTERNAL"]),
   group: z.string().trim().min(1).max(100),
 });
 const amenitySchema = z.object({
@@ -1866,6 +1866,7 @@ const propertyCatalogSchema: z.ZodType<PropertyCatalog> = z.object({
   sharedFields: z.array(propertyFieldSchema).max(500),
   amenities: z.array(amenitySchema).max(300),
   commercialAmenities: z.array(amenitySchema).max(300),
+  categoryAmenities: z.record(z.string().regex(/^[A-Z][A-Z0-9_]{0,79}$/), z.array(amenitySchema).max(300)).optional(),
   accessTiers: z.array(z.object({
     id: z.enum(["GUEST", "REGISTERED", "PREMIUM"]),
     label: z.string().trim().min(1).max(80),
@@ -1931,7 +1932,11 @@ router.put("/property-catalog", requireRole("ADMIN"), async (req: AuthedRequest,
       if (duplicate) return res.status(400).json({ error: `Duplicate field ${duplicate.key} in ${subcategory.label}.` });
     }
   }
-  for (const [label, amenities] of [["residential", catalog.amenities], ["commercial", catalog.commercialAmenities]] as const) {
+  for (const [label, amenities] of [
+    ["residential", catalog.amenities],
+    ["commercial", catalog.commercialAmenities],
+    ...Object.entries(catalog.categoryAmenities ?? {}),
+  ] as const) {
     const duplicate = amenities.find((amenity, index) => amenities.findIndex((item) => item.id === amenity.id) !== index);
     if (duplicate) return res.status(400).json({ error: `Duplicate ${label} amenity id: ${duplicate.id}` });
   }
