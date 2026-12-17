@@ -89,18 +89,6 @@ export default function LoginPage() {
         );
         return;
       }
-      if (
-        err?.response?.status === 503 ||
-        data?.code === "DATABASE_NOT_READY" ||
-        data?.error === "database_starting"
-      ) {
-        setFeedbackTone("notice");
-        setError(
-          data?.message ||
-            "Truvi is temporarily reconnecting to its database. Your sign-in details have not been checked. Please try again shortly.",
-        );
-        return;
-      }
       if (err?.response?.status === 429 || data?.code === "LOGIN_RATE_LIMITED") {
         setFeedbackTone("notice");
         setError(data?.error || "Sign-in is temporarily paused. Please wait a few minutes before trying again.");
@@ -152,6 +140,18 @@ export default function LoginPage() {
             smsSent: typeof data.smsSent === "boolean" ? data.smsSent : undefined,
           },
         });
+        return;
+      }
+      if (
+        err?.response?.status === 503 ||
+        data?.code === "DATABASE_NOT_READY" ||
+        data?.error === "database_starting"
+      ) {
+        setFeedbackTone("notice");
+        setError(
+          data?.message ||
+            "Truvi is temporarily reconnecting to its database. Please try again shortly.",
+        );
         return;
       }
       if (err?.response?.status === 429 || data?.code === "LOGIN_RATE_LIMITED") {
