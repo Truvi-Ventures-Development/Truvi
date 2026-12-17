@@ -216,22 +216,20 @@ export async function seedPropertyCatalogDefaults(db: Db): Promise<void> {
       }));
     if (newCategories.length) await tx.insert(propertyCategories).values(newCategories);
 
-    // Remove only the old generic placeholder definitions introduced by
-    // the first catalog draft. Project rows keep their text subtype value and
-    // getPropertySubcategory resolves those legacy IDs through explicit aliases.
-    for (const legacyId of [
-      "INDUSTRIAL_SITE",
-      "INSTITUTIONAL_SITE",
-      "HOSPITALITY_PROPERTY",
-      "LAND_PARCEL",
-      "MIXED_USE_PROJECT",
-      "REDEVELOPMENT_PROJECT",
-    ]) {
-      await tx.delete(propertySubcategories).where(eq(propertySubcategories.id, legacyId));
-    }
-
+    // Replace old generic placeholders with detailed subcategories. Existing
+    // custom field definitions are re-parented first so this migration never
+    // cascades and deletes administrator-authored field metadata.
+    const legacySubcategoryAliases: Record<string, string> = {
+      INDUSTRIAL_SITE: "INDUSTRIAL_PLOTS",
+      INSTITUTIONAL_SITE: "HOSPITALS",
+      HOSPITALITY_PROPERTY: "HOTELS",
+      LAND_PARCEL: "RAW_LAND",
+      MIXED_USE_PROJECT: "MIXED_USE_TOWNSHIP",
+      REDEVELOPMENT_PROJECT: "REDEVELOPMENT",
+    };
+    const legacySubcategoryIds = Object.keys(legacySubcategoryAliases);
     const subcategoryIds = new Set(savedSubcategories
-      .filter((item) => !["INDUSTRIAL_SITE", "INSTITUTIONAL_SITE", "HOSPITALITY_PROPERTY", "LAND_PARCEL", "MIXED_USE_PROJECT", "REDEVELOPMENT_PROJECT"].includes(item.id))
+      .filter((item) => !legacySubcategoryIds.includes(item.id))
       .map((item) => item.id));
     const newSubcategories = DEFAULT_PROPERTY_CATALOG.categories.flatMap((category) =>
       category.subcategories.filter((item) => !subcategoryIds.has(item.id)).map((item, sortOrder) => ({
@@ -244,6 +242,13 @@ export async function seedPropertyCatalogDefaults(db: Db): Promise<void> {
       })),
     );
     if (newSubcategories.length) await tx.insert(propertySubcategories).values(newSubcategories);
+
+    for (const [legacyId, replacementId] of Object.entries(legacySubcategoryAliases)) {
+      await tx.update(propertyFieldDefinitions)
+        .set({ subcategoryId: replacementId })
+        .where(eq(propertyFieldDefinitions.subcategoryId, legacyId));
+      await tx.delete(propertySubcategories).where(eq(propertySubcategories.id, legacyId));
+    }
 
     const fieldKey = (item: { key: string; scope: string; categoryId?: string | null; subcategoryId?: string | null }) =>
       [item.categoryId ?? "", item.subcategoryId ?? "", item.scope, item.key].join(":");
