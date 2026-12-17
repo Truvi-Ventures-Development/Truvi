@@ -61,7 +61,7 @@ export default function AdminPropertyIntelligencePage() {
     try {
       const responses = await Promise.all([
         api.get("/property-intelligence/admin/overview"),
-        api.get("/admin/projects", { params: { approvalStatus: "APPROVED" } }),
+        api.get("/admin/projects"),
         api.get("/projects/property-catalog"),
       ]);
       setOverview(responses[0].data);
