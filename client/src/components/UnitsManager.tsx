@@ -13,8 +13,20 @@ interface ManagedUnit {
   areaSqft: number;
   plotSize?: string | null;
   price: number;
+  propertyDetails?: Record<string, unknown>;
   status: "AVAILABLE" | "LOCKED" | "RESERVED" | "SOLD";
 }
+interface CatalogueField {
+  key: string; label: string; scope: "PROJECT" | "UNIT";
+  type: "text" | "textarea" | "number" | "boolean" | "date" | "select";
+  unit?: string; options?: string[]; group: string; required: boolean;
+  access: "GUEST" | "REGISTERED" | "PREMIUM" | "INTERNAL";
+}
+interface PropertyCatalogue {
+  sharedFields: CatalogueField[];
+  categories: Array<{ id: string; projectType: string; subcategories: Array<{ id: string; fields: CatalogueField[] }> }>;
+}
+interface UnitsManagerProps { projectId: string; projectType?: string | null; subcategory?: string | null; }
 
 const STATUS_CLS: Record<ManagedUnit["status"], string> = {
   AVAILABLE: "text-green-300",
@@ -23,7 +35,7 @@ const STATUS_CLS: Record<ManagedUnit["status"], string> = {
   SOLD: "text-muted-foreground",
 };
 
-export default function UnitsManager({ projectId }: { projectId: string }) {
+export default function UnitsManager({ projectId, projectType, subcategory }: UnitsManagerProps) {
   const [units, setUnits] = useState<ManagedUnit[]>([]);
   const [loading, setLoading] = useState(true);
   const [adding, setAdding] = useState(false);
@@ -34,6 +46,8 @@ export default function UnitsManager({ projectId }: { projectId: string }) {
   const [areaSqft, setAreaSqft] = useState("");
   const [plotSize, setPlotSize] = useState("");
   const [price, setPrice] = useState("");
+  const [catalogue, setCatalogue] = useState<PropertyCatalogue | null>(null);
+  const [unitDetails, setUnitDetails] = useState<Record<string, unknown>>({});
 
   async function load() {
     try {
@@ -50,6 +64,57 @@ export default function UnitsManager({ projectId }: { projectId: string }) {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
+
+  useEffect(() => {
+    api.get("/projects/property-catalog")
+      .then((response) => setCatalogue(response.data))
+      .catch(() => setCatalogue(null));
+  }, []);
+
+  const selectedCategory = catalogue?.categories.find((category) =>
+    category.projectType === projectType || category.subcategories.some((item) => item.id === subcategory)
+  );
+  const selectedSubcategory = selectedCategory?.subcategories.find((item) => item.id === subcategory);
+  const unitFields = [...(catalogue?.sharedFields ?? []), ...(selectedSubcategory?.fields ?? [])]
+    .filter((field, index, fields) =>
+      field.scope === "UNIT" &&
+      fields.findIndex((candidate) => candidate.scope === "UNIT" && candidate.key === field.key) === index
+    );
+  const unitFieldGroups = [...new Set(unitFields.map((field) => field.group))];
+
+  function renderUnitField(
+    field: CatalogueField,
+    details: Record<string, unknown>,
+    onChange: (key: string, value: unknown) => void,
+  ) {
+    const value = details[field.key];
+    const cls = "h-10 w-full rounded-xl border border-white/15 bg-card px-3 text-sm text-white outline-none focus:border-sky-400";
+    return (
+      <label key={field.key} className="block space-y-1.5 text-xs font-medium text-muted-foreground">
+        <span>{field.label}{field.unit ? " (" + field.unit + ")" : ""}{field.required ? " *" : ""}</span>
+        {field.type === "boolean" ? (
+          <span className="flex h-10 items-center gap-2 rounded-xl border border-white/15 px-3 text-sm">
+            <input type="checkbox" checked={value === true} onChange={(event) => onChange(field.key, event.target.checked)} />
+            Yes
+          </span>
+        ) : field.type === "textarea" ? (
+          <textarea className={cls + " h-20 py-2"} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(field.key, event.target.value)} />
+        ) : field.type === "select" ? (
+          <select className={cls} value={typeof value === "string" ? value : ""} onChange={(event) => onChange(field.key, event.target.value)}>
+            <option value="">Select…</option>
+            {(field.options ?? []).map((option) => <option key={option} value={option}>{option}</option>)}
+          </select>
+        ) : (
+          <Input
+            className={cls}
+            type={field.type === "number" ? "number" : field.type === "date" ? "date" : "text"}
+            value={typeof value === "string" || typeof value === "number" ? String(value) : ""}
+            onChange={(event) => onChange(field.key, field.type === "number" && event.target.value !== "" ? Number(event.target.value) : event.target.value)}
+          />
+        )}
+      </label>
+    );
+  }
 
   async function addUnit(e: React.FormEvent) {
     e.preventDefault();
@@ -68,6 +133,7 @@ export default function UnitsManager({ projectId }: { projectId: string }) {
         areaSqft: areaNum,
         plotSize: plotSize.trim() || undefined,
         price: priceNum,
+        propertyDetails: unitDetails,
       });
       setUnits((prev) => [...prev, res.data.unit].sort((a, b) => a.unitNumber.localeCompare(b.unitNumber)));
       setUnitNumber("");
@@ -75,7 +141,8 @@ export default function UnitsManager({ projectId }: { projectId: string }) {
       setAreaSqft("");
       setPlotSize("");
       setPrice("");
-      toast.success("Plot added");
+      setUnitDetails({});
+      toast.success("Inventory item added");
     } catch (err: any) {
       toast.error(err?.response?.data?.error || "Failed to add plot");
     } finally {
@@ -98,7 +165,9 @@ export default function UnitsManager({ projectId }: { projectId: string }) {
   }
 
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [edit, setEdit] = useState({ unitNumber: "", type: "", areaSqft: "", plotSize: "", price: "" });
+  const [edit, setEdit] = useState<{ unitNumber: string; type: string; areaSqft: string; plotSize: string; price: string; propertyDetails: Record<string, unknown> }>({
+    unitNumber: "", type: "", areaSqft: "", plotSize: "", price: "", propertyDetails: {},
+  });
 
   function startEdit(u: ManagedUnit) {
     setEditingId(u._id);
@@ -108,6 +177,7 @@ export default function UnitsManager({ projectId }: { projectId: string }) {
       areaSqft: String(u.areaSqft),
       plotSize: u.plotSize ?? "",
       price: String(u.price),
+      propertyDetails: u.propertyDetails ?? {},
     });
   }
 
@@ -126,6 +196,7 @@ export default function UnitsManager({ projectId }: { projectId: string }) {
         areaSqft: areaNum,
         plotSize: edit.plotSize.trim() || null,
         price: priceNum,
+        propertyDetails: edit.propertyDetails,
       });
       setUnits((prev) => prev.map((x) => (x._id === u._id ? res.data.unit : x)));
       setEditingId(null);
@@ -187,6 +258,19 @@ export default function UnitsManager({ projectId }: { projectId: string }) {
             <Input type="number" min="1" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="5500000" className={inputCls} />
           </div>
         </div>
+        {unitFields.length > 0 && (
+          <div className="mt-4 space-y-3 border-t border-white/10 pt-4">
+            <div><p className="text-sm font-medium text-white">Subtype-specific inventory details</p><p className="mt-1 text-xs text-muted-foreground">{selectedCategory?.id} / {subcategory || "Subtype"} · Saved on this individual inventory item.</p></div>
+            {unitFieldGroups.map((group) => (
+              <div key={group} className="space-y-2">
+                <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group}</h4>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {unitFields.filter((field) => field.group === group).map((field) => renderUnitField(field, unitDetails, (key, value) => setUnitDetails((current) => ({ ...current, [key]: value }))))}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
         <Button type="submit" size="sm" className="mt-3" disabled={adding}>
           {adding ? <Loader2 size={13} className="mr-1.5 animate-spin" /> : <Plus size={13} className="mr-1.5" />}
           Add Plot
@@ -283,6 +367,26 @@ export default function UnitsManager({ projectId }: { projectId: string }) {
           </tbody>
         </table>
       </div>
+      {editingId && (
+        <div className="mt-4 rounded-xl border border-white/10 glass p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div><p className="text-sm font-semibold text-white">Inventory specifications</p><p className="mt-1 text-xs text-muted-foreground">{units.find((unit) => unit._id === editingId)?.unitNumber} · Update subtype-specific fields, then press the row's Save button.</p></div>
+            <Button size="sm" variant="secondary" onClick={() => setEditingId(null)}>Close</Button>
+          </div>
+          {unitFields.length > 0 ? (
+            <div className="mt-4 space-y-3">
+              {unitFieldGroups.map((group) => (
+                <div key={group} className="space-y-2">
+                  <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group}</h4>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {unitFields.filter((field) => field.group === group).map((field) => renderUnitField(field, edit.propertyDetails, (key, value) => setEdit((current) => ({ ...current, propertyDetails: { ...current.propertyDetails, [key]: value } }))))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : <p className="mt-3 text-xs text-muted-foreground">This project subtype has no additional unit-level fields.</p>}
+        </div>
+      )}
     </section>
   );
 }
