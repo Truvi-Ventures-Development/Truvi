@@ -2,6 +2,7 @@ import type { Db } from "../db";
 import { connectDb, closeDb, getDb } from "../db";
 import { VERIFICATION_BOOT_SQL, ensureVerificationDefaults } from "../db/verificationBootSql";
 import { ensureDefaultFounder, FounderProvisioningConfigError } from "../db/bootstrapFounder";
+import { seedPropertyCatalogDefaults } from "../lib/propertyCatalogStore";
 
 let isConnected = false;
 let connectionError: Error | null = null;
@@ -2292,6 +2293,9 @@ export async function connectDB(url: string): Promise<boolean> {
     const db = connectDb(url);
     await db.execute("select 1");
     await ensureSchema(db);
+    // Add new category/subcategory/field definitions without overwriting any
+    // administrator-customised catalogue records or existing property data.
+    await seedPropertyCatalogDefaults(db);
     // Provision the default Founder (CEO OS) account if it doesn't exist yet, so
     // a fresh deploy is reachable without running the destructive seed.
     await ensureDefaultFounder(db);
