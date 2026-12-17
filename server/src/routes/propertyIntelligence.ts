@@ -143,7 +143,7 @@ router.get("/admin/overview", requireRole("ADMIN"), async (_req, res) => {
 router.get("/projects/:projectId/structure", requireRole("ADMIN", "DEVELOPER"), async (req: AuthedRequest, res) => {
   const access = await loadWritableProject(req, req.params.projectId);
   if ("error" in access) return res.status(403).json({ error: access.error });
-  const [phases, blocks, components, inventory] = await Promise.all([
+  const [phases, blocks, components, inventory, approvals, verificationHistory] = await Promise.all([
     getDb().select().from(projectPhases).where(eq(projectPhases.projectId, access.project._id)).orderBy(desc(projectPhases.createdAt)),
     getDb().select().from(projectBlocks).where(eq(projectBlocks.projectId, access.project._id)).orderBy(desc(projectBlocks.createdAt)),
     getDb().select().from(projectComponents).where(eq(projectComponents.projectId, access.project._id)).orderBy(desc(projectComponents.createdAt)),
@@ -151,14 +151,20 @@ router.get("/projects/:projectId/structure", requireRole("ADMIN", "DEVELOPER"), 
       _id: units._id,
       unitNumber: units.unitNumber,
       type: units.type,
+      areaSqft: units.areaSqft,
       price: units.price,
+      monthlyRent: units.monthlyRent,
+      annualLeasePrice: units.annualLeasePrice,
       status: units.status,
       marketAvailabilityStatus: units.marketAvailabilityStatus,
+      lastAvailabilityConfirmedAt: units.lastAvailabilityConfirmedAt,
       phaseId: units.phaseId,
       blockId: units.blockId,
     }).from(units).where(eq(units.projectId, access.project._id)).orderBy(units.unitNumber).limit(1000),
+    getDb().select().from(projectRegulatoryApprovals).where(eq(projectRegulatoryApprovals.projectId, access.project._id)).orderBy(desc(projectRegulatoryApprovals.createdAt)),
+    getDb().select().from(projectVerificationHistory).where(eq(projectVerificationHistory.projectId, access.project._id)).orderBy(desc(projectVerificationHistory.reviewedAt)).limit(100),
   ]);
-  res.json({ phases, blocks, components, inventory });
+  res.json({ phases, blocks, components, inventory, approvals, verificationHistory });
 });
 
 router.post("/projects/:projectId/phases", requireRole("ADMIN", "DEVELOPER"), async (req: AuthedRequest, res) => {
