@@ -86,6 +86,128 @@ async function ensureSchema(db: Db): Promise<void> {
        "detect_duplicate_photos" boolean NOT NULL DEFAULT true,
        "updated_at" timestamptz NOT NULL DEFAULT now()
      )`,
+    `CREATE TABLE IF NOT EXISTS "project_phases" (
+       "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+       "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
+       "phase_code" text,
+       "name" text NOT NULL,
+       "description" text,
+       "status" text NOT NULL DEFAULT 'PLANNED',
+       "launch_date" timestamptz,
+       "expected_completion_date" timestamptz,
+       "actual_completion_date" timestamptz,
+       "planned_units" integer,
+       "total_area_sqft" double precision,
+       "details" jsonb NOT NULL DEFAULT '{}'::jsonb,
+       "created_by_id" uuid REFERENCES "users"("id"),
+       "created_at" timestamptz NOT NULL DEFAULT now(),
+       "updated_at" timestamptz NOT NULL DEFAULT now()
+     )`
+    `CREATE INDEX IF NOT EXISTS "project_phases_project_idx" ON "project_phases" ("project_id", "created_at")`
+    `CREATE TABLE IF NOT EXISTS "project_blocks" (
+       "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+       "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
+       "phase_id" uuid REFERENCES "project_phases"("id") ON DELETE SET NULL,
+       "code" text,
+       "name" text NOT NULL,
+       "block_type" text,
+       "floor_count" integer,
+       "planned_inventory_count" integer,
+       "details" jsonb NOT NULL DEFAULT '{}'::jsonb,
+       "created_by_id" uuid REFERENCES "users"("id"),
+       "created_at" timestamptz NOT NULL DEFAULT now()
+     )`
+    `CREATE INDEX IF NOT EXISTS "project_blocks_project_phase_idx" ON "project_blocks" ("project_id", "phase_id")`
+    `CREATE TABLE IF NOT EXISTS "project_components" (
+       "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+       "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
+       "phase_id" uuid REFERENCES "project_phases"("id") ON DELETE SET NULL,
+       "block_id" uuid REFERENCES "project_blocks"("id") ON DELETE SET NULL,
+       "component_code" text,
+       "name" text NOT NULL,
+       "category_id" text,
+       "subcategory_id" text,
+       "planned_inventory_count" integer,
+       "total_area_sqft" double precision,
+       "allocation_percent" double precision,
+       "details" jsonb NOT NULL DEFAULT '{}'::jsonb,
+       "created_by_id" uuid REFERENCES "users"("id"),
+       "created_at" timestamptz NOT NULL DEFAULT now()
+     )`
+    `CREATE INDEX IF NOT EXISTS "project_components_project_idx" ON "project_components" ("project_id", "phase_id")`
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "market_availability_status" text NOT NULL DEFAULT 'UNVERIFIED'`
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "transaction_type" text`
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "price_basis" text`
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "monthly_rent" double precision`
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "annual_lease_price" double precision`
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "security_deposit" double precision`
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "maintenance_charges" double precision`
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "booking_amount" double precision`
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "last_availability_confirmed_at" timestamptz`
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "phase_id" uuid`
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "block_id" uuid`
+    `CREATE INDEX IF NOT EXISTS "units_market_availability_idx" ON "units" ("market_availability_status", "last_availability_confirmed_at")`
+    `CREATE TABLE IF NOT EXISTS "inventory_availability_history" (
+       "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+       "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
+       "unit_id" uuid NOT NULL REFERENCES "units"("id") ON DELETE CASCADE,
+       "previous_status" text,
+       "new_status" text NOT NULL,
+       "reason" text,
+       "source" text NOT NULL DEFAULT 'ADMIN',
+       "changed_by_id" uuid REFERENCES "users"("id"),
+       "confirmed_at" timestamptz NOT NULL DEFAULT now()
+     )`
+    `CREATE INDEX IF NOT EXISTS "inventory_availability_history_unit_idx" ON "inventory_availability_history" ("unit_id", "confirmed_at")`
+    `CREATE TABLE IF NOT EXISTS "inventory_price_history" (
+       "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+       "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
+       "unit_id" uuid NOT NULL REFERENCES "units"("id") ON DELETE CASCADE,
+       "previous_sale_price" double precision,
+       "new_sale_price" double precision,
+       "previous_monthly_rent" double precision,
+       "new_monthly_rent" double precision,
+       "previous_annual_lease_price" double precision,
+       "new_annual_lease_price" double precision,
+       "price_basis" text,
+       "reason" text,
+       "source" text NOT NULL DEFAULT 'ADMIN',
+       "changed_by_id" uuid REFERENCES "users"("id"),
+       "effective_at" timestamptz NOT NULL DEFAULT now()
+     )`
+    `CREATE INDEX IF NOT EXISTS "inventory_price_history_unit_idx" ON "inventory_price_history" ("unit_id", "effective_at")`
+    `CREATE TABLE IF NOT EXISTS "project_regulatory_approvals" (
+       "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+       "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
+       "approval_type" text NOT NULL,
+       "authority" text,
+       "registration_number" text,
+       "status" text NOT NULL DEFAULT 'UNVERIFIED',
+       "issue_date" timestamptz,
+       "expiry_date" timestamptz,
+       "source_url" text,
+       "legal_document_id" uuid REFERENCES "legal_documents"("id") ON DELETE SET NULL,
+       "verified" boolean NOT NULL DEFAULT false,
+       "verified_by_id" uuid REFERENCES "users"("id"),
+       "verified_at" timestamptz,
+       "verification_notes" text,
+       "created_by_id" uuid REFERENCES "users"("id"),
+       "created_at" timestamptz NOT NULL DEFAULT now()
+     )`
+    `CREATE INDEX IF NOT EXISTS "project_regulatory_approvals_project_idx" ON "project_regulatory_approvals" ("project_id", "approval_type")`
+    `CREATE TABLE IF NOT EXISTS "project_verification_history" (
+       "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+       "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
+       "previous_status" text,
+       "new_status" text NOT NULL,
+       "verification_type" text NOT NULL DEFAULT 'PROJECT',
+       "source" text,
+       "reason" text,
+       "evidence_references" jsonb NOT NULL DEFAULT '[]'::jsonb,
+       "reviewed_by_id" uuid REFERENCES "users"("id"),
+       "reviewed_at" timestamptz NOT NULL DEFAULT now()
+     )`
+    `CREATE INDEX IF NOT EXISTS "project_verification_history_project_idx" ON "project_verification_history" ("project_id", "reviewed_at")`
     `ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "email_verified" boolean NOT NULL DEFAULT true`,
     `ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "phone_verified" boolean NOT NULL DEFAULT true`,
     // Admin can deactivate ("remove") an account without destroying its history.
