@@ -64,9 +64,19 @@ describe("createApp production hosting", () => {
     expect(unknownSpaRoute.headers.get("content-type")).toContain("text/html");
     expect(unknownBody).toContain('<div id="root">');
 
+    const healthWhileDatabaseIsUnready = await fetch(`http://127.0.0.1:${address.port}/health`);
+    expect(healthWhileDatabaseIsUnready.status).toBe(503);
+    const healthPayload = await healthWhileDatabaseIsUnready.json();
+    expect(healthPayload.database).toBe("unavailable");
+    expect(healthPayload).toHaveProperty("phase");
+
     const apiWhileDatabaseIsUnready = await fetch(`http://127.0.0.1:${address.port}/api/this-route-does-not-exist`);
     expect(apiWhileDatabaseIsUnready.status).toBe(503);
-    expect((await apiWhileDatabaseIsUnready.json()).error).toBe("database_starting");
+    const readinessPayload = await apiWhileDatabaseIsUnready.json();
+    expect(readinessPayload.error).toBe("database_starting");
+    expect(readinessPayload.code).toBe("DATABASE_NOT_READY");
+    expect(readinessPayload).toHaveProperty("phase");
+    expect(readinessPayload.message).toContain("reconnecting");
 
     const telemetryResponse = await fetch(`http://127.0.0.1:${address.port}/api/telemetry/frontend-error`, {
       method: "POST",

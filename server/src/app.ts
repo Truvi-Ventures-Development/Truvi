@@ -1,5 +1,5 @@
 import express from "express";
-import { getDatabaseStatus, getDb } from "./config/db";
+import { getDatabaseStatus, getDb, getPropertyCatalogStatus } from "./config/db";
 import { buyerDocuments } from "./db/schema";
 
 // Cache the exact filenames that legacy buyer-document rows still reference.
@@ -186,11 +186,15 @@ export function createApp() {
   // schema reconciliation. API routes stay closed until DB-backed operations
   // are safe, so startup requests receive 503 instead of a broken connection.
   app.use("/api", (_req, res, next) => {
-    if (!getDatabaseStatus().connected) {
+    const database = getDatabaseStatus();
+    if (!database.connected) {
       res.setHeader("Retry-After", "5");
       return res.status(503).json({
         error: "database_starting",
-        message: "Truvi is starting. Please retry in a few seconds.",
+        code: "DATABASE_NOT_READY",
+        phase: database.phase,
+        diagnosticCode: database.errorCode,
+        message: "Truvi is temporarily reconnecting to its database. Please try again shortly.",
       });
     }
     return next();
@@ -263,10 +267,22 @@ export function createApp() {
   }
 
   app.get("/health", (_req, res) => {
-    if (!getDatabaseStatus().connected) {
-      return res.status(503).json({ status: "starting", database: "initializing" });
+    const database = getDatabaseStatus();
+    const catalogue = getPropertyCatalogStatus();
+    if (!database.connected) {
+      return res.status(503).json({
+        status: "starting",
+        database: "unavailable",
+        phase: database.phase,
+        code: database.errorCode,
+      });
     }
-    return res.json({ status: "ok", database: "connected" });
+    return res.json({
+      status: "ok",
+      database: "connected",
+      propertyCatalog: catalogue.ready ? "ready" : "initializing",
+      propertyCatalogErrorCode: catalogue.errorCode,
+    });
   });
 
   app.use("/api/auth", authRoutes);
