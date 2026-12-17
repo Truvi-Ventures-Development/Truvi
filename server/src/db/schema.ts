@@ -85,6 +85,11 @@ export type ProjectType =
 export type RiskLevel = "LOW" | "MEDIUM" | "HIGH";
 export type ReraStatus = "REGISTERED" | "PENDING" | "NOT_REGISTERED";
 export type UnitStatus = "AVAILABLE" | "LOCKED" | "RESERVED" | "SOLD";
+/** Market-facing stock status is separate from the transactional unit lock/booking state. */
+export type MarketAvailabilityStatus =
+  | "AVAILABLE" | "RESERVED" | "BOOKED" | "SOLD" | "ON_HOLD"
+  | "UNDER_NEGOTIATION" | "LEASED" | "OCCUPIED" | "NOT_FOR_SALE" | "UNVERIFIED";
+export type InventoryTransactionType = "SALE" | "RENT" | "LEASE" | "ALLOTMENT" | "SALE_OR_LEASE";
 export type LeadStage =
   | "GENERATED" | "ASSIGNED" | "CONTACTED" | "INTERESTED" | "SITE_VISIT"
   | "NEGOTIATION" | "BOOKING" | "REGISTRATION" | "COMPLETED" | "LOST";
@@ -782,6 +787,18 @@ export const units = pgTable(
     // Subtype facts for this individual unit/space; booking status remains in
     // the existing status column so lock/reserve transactions are unchanged.
     propertyDetails: jsonb("property_details").$type<Record<string, unknown>>().notNull().default({}),
+    // Public market availability is independent from the internal booking/lock state above.
+    marketAvailabilityStatus: text("market_availability_status").$type<MarketAvailabilityStatus>().notNull().default("UNVERIFIED"),
+    transactionType: text("transaction_type").$type<InventoryTransactionType>(),
+    priceBasis: text("price_basis"),
+    monthlyRent: doublePrecision("monthly_rent"),
+    annualLeasePrice: doublePrecision("annual_lease_price"),
+    securityDeposit: doublePrecision("security_deposit"),
+    maintenanceCharges: doublePrecision("maintenance_charges"),
+    bookingAmount: doublePrecision("booking_amount"),
+    lastAvailabilityConfirmedAt: timestamp("last_availability_confirmed_at", { withTimezone: true, mode: "date" }),
+    phaseId: uuid("phase_id"),
+    blockId: uuid("block_id"),
     status: text("status").$type<UnitStatus>().notNull().default("AVAILABLE"),
     lockedByCPId: uuid("locked_by_cp_id").references(() => users._id),
     lockExpiresAt: timestamp("lock_expires_at", { withTimezone: true, mode: "date" }),
@@ -2329,6 +2346,116 @@ export const propertyAccessTiers = pgTable("property_access_tiers", {
   matrix: jsonb("matrix").$type<string[]>().notNull().default([]),
   sortOrder: integer("sort_order").notNull().default(0),
 });
+
+export const projectPhases = pgTable("project_phases", {
+  _id: uuid("id").defaultRandom().primaryKey(),
+  projectId: uuid("project_id").notNull().references(() => projects._id, { onDelete: "cascade" }),
+  phaseCode: text("phase_code"),
+  name: text("name").notNull(),
+  description: text("description"),
+  status: text("status").notNull().default("PLANNED"),
+  launchDate: timestamp("launch_date", { withTimezone: true, mode: "date" }),
+  expectedCompletionDate: timestamp("expected_completion_date", { withTimezone: true, mode: "date" }),
+  actualCompletionDate: timestamp("actual_completion_date", { withTimezone: true, mode: "date" }),
+  plannedUnits: integer("planned_units"),
+  totalAreaSqft: doublePrecision("total_area_sqft"),
+  details: jsonb("details").$type<Record<string, unknown>>().notNull().default({}),
+  createdById: uuid("created_by_id").references(() => users._id),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("project_phases_project_idx").on(t.projectId, t.createdAt)]);
+
+export const projectBlocks = pgTable("project_blocks", {
+  _id: uuid("id").defaultRandom().primaryKey(),
+  projectId: uuid("project_id").notNull().references(() => projects._id, { onDelete: "cascade" }),
+  phaseId: uuid("phase_id").references(() => projectPhases._id, { onDelete: "set null" }),
+  code: text("code"),
+  name: text("name").notNull(),
+  blockType: text("block_type"),
+  floorCount: integer("floor_count"),
+  plannedInventoryCount: integer("planned_inventory_count"),
+  details: jsonb("details").$type<Record<string, unknown>>().notNull().default({}),
+  createdById: uuid("created_by_id").references(() => users._id),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("project_blocks_project_phase_idx").on(t.projectId, t.phaseId)]);
+
+export const projectComponents = pgTable("project_components", {
+  _id: uuid("id").defaultRandom().primaryKey(),
+  projectId: uuid("project_id").notNull().references(() => projects._id, { onDelete: "cascade" }),
+  phaseId: uuid("phase_id").references(() => projectPhases._id, { onDelete: "set null" }),
+  blockId: uuid("block_id").references(() => projectBlocks._id, { onDelete: "set null" }),
+  componentCode: text("component_code"),
+  name: text("name").notNull(),
+  categoryId: text("category_id"),
+  subcategoryId: text("subcategory_id"),
+  plannedInventoryCount: integer("planned_inventory_count"),
+  totalAreaSqft: doublePrecision("total_area_sqft"),
+  allocationPercent: doublePrecision("allocation_percent"),
+  details: jsonb("details").$type<Record<string, unknown>>().notNull().default({}),
+  createdById: uuid("created_by_id").references(() => users._id),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("project_components_project_idx").on(t.projectId, t.phaseId)]);
+
+export const inventoryAvailabilityHistory = pgTable("inventory_availability_history", {
+  _id: uuid("id").defaultRandom().primaryKey(),
+  projectId: uuid("project_id").notNull().references(() => projects._id, { onDelete: "cascade" }),
+  unitId: uuid("unit_id").notNull().references(() => units._id, { onDelete: "cascade" }),
+  previousStatus: text("previous_status"),
+  newStatus: text("new_status").$type<MarketAvailabilityStatus>().notNull(),
+  reason: text("reason"),
+  source: text("source").notNull().default("ADMIN"),
+  changedById: uuid("changed_by_id").references(() => users._id),
+  confirmedAt: timestamp("confirmed_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("inventory_availability_history_unit_idx").on(t.unitId, t.confirmedAt)]);
+
+export const inventoryPriceHistory = pgTable("inventory_price_history", {
+  _id: uuid("id").defaultRandom().primaryKey(),
+  projectId: uuid("project_id").notNull().references(() => projects._id, { onDelete: "cascade" }),
+  unitId: uuid("unit_id").notNull().references(() => units._id, { onDelete: "cascade" }),
+  previousSalePrice: doublePrecision("previous_sale_price"),
+  newSalePrice: doublePrecision("new_sale_price"),
+  previousMonthlyRent: doublePrecision("previous_monthly_rent"),
+  newMonthlyRent: doublePrecision("new_monthly_rent"),
+  previousAnnualLeasePrice: doublePrecision("previous_annual_lease_price"),
+  newAnnualLeasePrice: doublePrecision("new_annual_lease_price"),
+  priceBasis: text("price_basis"),
+  reason: text("reason"),
+  source: text("source").notNull().default("ADMIN"),
+  changedById: uuid("changed_by_id").references(() => users._id),
+  effectiveAt: timestamp("effective_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("inventory_price_history_unit_idx").on(t.unitId, t.effectiveAt)]);
+
+export const projectRegulatoryApprovals = pgTable("project_regulatory_approvals", {
+  _id: uuid("id").defaultRandom().primaryKey(),
+  projectId: uuid("project_id").notNull().references(() => projects._id, { onDelete: "cascade" }),
+  approvalType: text("approval_type").notNull(),
+  authority: text("authority"),
+  registrationNumber: text("registration_number"),
+  status: text("status").notNull().default("UNVERIFIED"),
+  issueDate: timestamp("issue_date", { withTimezone: true, mode: "date" }),
+  expiryDate: timestamp("expiry_date", { withTimezone: true, mode: "date" }),
+  sourceUrl: text("source_url"),
+  legalDocumentId: uuid("legal_document_id").references(() => legalDocuments._id, { onDelete: "set null" }),
+  verified: boolean("verified").notNull().default(false),
+  verifiedById: uuid("verified_by_id").references(() => users._id),
+  verifiedAt: timestamp("verified_at", { withTimezone: true, mode: "date" }),
+  verificationNotes: text("verification_notes"),
+  createdById: uuid("created_by_id").references(() => users._id),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("project_regulatory_approvals_project_idx").on(t.projectId, t.approvalType)]);
+
+export const projectVerificationHistory = pgTable("project_verification_history", {
+  _id: uuid("id").defaultRandom().primaryKey(),
+  projectId: uuid("project_id").notNull().references(() => projects._id, { onDelete: "cascade" }),
+  previousStatus: text("previous_status"),
+  newStatus: text("new_status").notNull(),
+  verificationType: text("verification_type").notNull().default("PROJECT"),
+  source: text("source"),
+  reason: text("reason"),
+  evidenceReferences: jsonb("evidence_references").$type<string[]>().notNull().default([]),
+  reviewedById: uuid("reviewed_by_id").references(() => users._id),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+}, (t) => [index("project_verification_history_project_idx").on(t.projectId, t.reviewedAt)]);
 
 export const propertyMediaRules = pgTable("property_media_rules", {
   id: text("id").primaryKey().default("DEFAULT"),

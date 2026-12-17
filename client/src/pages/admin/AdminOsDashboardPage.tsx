@@ -16,6 +16,7 @@ import {
   Users,
   UserCheck,
   Building2,
+  Layers3,
   Target,
   Wallet,
   ShieldCheck,
@@ -277,6 +278,7 @@ const WORKSPACES: WorkspaceLink[] = [
 
   // Inventory & Quality
   { label: "Listings", icon: Building2, path: "/admin/listings", group: "Inventory" },
+  { label: "Property Intelligence", icon: Layers3, path: "/admin/property-intelligence", group: "Inventory" },
   { label: "Habitat", icon: Home, path: "/admin/habitat", group: "Inventory" },
   { label: "Truvi Scores", icon: BarChart3, path: "/admin/scores", group: "Inventory" },
 

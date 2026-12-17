@@ -3,7 +3,10 @@
  * public field-level access filtering. Existing projectType and unit status
  * values remain valid; subcategories and subtype facts are additive metadata.
  */
+import { EXTENDED_CATEGORY_AMENITIES, EXTENDED_PROPERTY_CATEGORIES } from "./propertySystemExtended";
+
 export type PropertyAccessTier = "GUEST" | "REGISTERED" | "PREMIUM";
+export type PropertyFieldAccessTier = PropertyAccessTier | "INTERNAL";
 export type PropertyFieldScope = "PROJECT" | "UNIT";
 export type PropertyFieldType = "text" | "textarea" | "number" | "boolean" | "date" | "select";
 
@@ -15,7 +18,7 @@ export interface PropertyFieldDefinition {
   required?: boolean;
   unit?: string;
   options?: string[];
-  access: PropertyAccessTier;
+  access: PropertyFieldAccessTier;
   group: string;
 }
 
@@ -46,6 +49,8 @@ export interface PropertyCatalog {
   sharedFields: PropertyFieldDefinition[];
   amenities: PropertyAmenityDefinition[];
   commercialAmenities: PropertyAmenityDefinition[];
+  /** Category-scoped amenity catalogues for non-commercial property sectors. */
+  categoryAmenities?: Record<string, PropertyAmenityDefinition[]>;
   accessTiers: Array<{ id: PropertyAccessTier; label: string; description: string }>;
   accessMatrix: Record<PropertyAccessTier, string[]>;
   mediaGuidelines: PropertyMediaGuidelines;
@@ -256,12 +261,7 @@ const genericCategory = (
 export const PROPERTY_CATEGORIES: PropertyCategory[] = [
   residential,
   { id: "COMMERCIAL", label: "Commercial", projectType: "COMMERCIAL", subcategories: commercialSubtypes.map(([id, label]) => ({ id, label, minProjectPhotos: 3, minUnitPhotos: 5, fields: [...commercialFields, ...(commercialSubtypeFields[id] ?? [])] })) },
-  genericCategory("INDUSTRIAL", "Industrial", "INDUSTRIAL", [["INDUSTRIAL_SITE", "Industrial site / facility"]], "Industrial subtype detail was unavailable in the source conversation; add the specific subtype and attributes through custom property fields."),
-  genericCategory("INSTITUTIONAL", "Institutional", "INSTITUTIONAL", [["INSTITUTIONAL_SITE", "Institutional property"]], "Institutional subtype detail was unavailable in the source conversation; the metadata model accepts additional fields."),
-  genericCategory("HOSPITALITY", "Hospitality", "HOSPITALITY", [["HOSPITALITY_PROPERTY", "Hospitality property"]], "Hospitality subtype detail was unavailable in the source conversation; the metadata model accepts additional fields."),
-  genericCategory("LAND_AGRICULTURE", "Land & Agriculture", "LAND", [["AGRICULTURAL_LAND", "Agricultural land"], ["LAND_PARCEL", "Land parcel"]], "Land/agriculture subtype detail was unavailable in the source conversation; the metadata model accepts additional fields."),
-  genericCategory("MIXED_USE", "Mixed-use Development", "MIXED_USE", [["MIXED_USE_PROJECT", "Mixed-use development"]], "A mixed-use project can carry multiple component uses in propertyDetails."),
-  genericCategory("REDEVELOPMENT", "Special Situation & Redevelopment", "REDEVELOPMENT", [["REDEVELOPMENT_PROJECT", "Redevelopment / special situation"]], "Specific source fields were unavailable; add them as custom property fields."),
+  ...EXTENDED_PROPERTY_CATEGORIES,
 ];
 
 export const PROPERTY_SHARED_FIELDS: PropertyFieldDefinition[] = [
@@ -419,22 +419,45 @@ export const DEFAULT_PROPERTY_CATALOG: PropertyCatalog = {
   sharedFields: PROPERTY_SHARED_FIELDS,
   amenities: PROPERTY_AMENITIES,
   commercialAmenities: COMMERCIAL_AMENITIES,
+  categoryAmenities: EXTENDED_CATEGORY_AMENITIES,
   accessTiers: PROPERTY_ACCESS_TIERS,
   accessMatrix: PROPERTY_ACCESS_MATRIX,
   mediaGuidelines: PROPERTY_MEDIA_GUIDELINES,
   amenityStatuses: ["AVAILABLE", "NOT_AVAILABLE", "PLANNED", "UNDER_DEVELOPMENT", "CHARGEABLE", "UNVERIFIED"],
 };
 
-const accessRank: Record<PropertyAccessTier, number> = { GUEST: 0, REGISTERED: 1, PREMIUM: 2 };
+const accessRank: Record<PropertyFieldAccessTier, number> = { GUEST: 0, REGISTERED: 1, PREMIUM: 2, INTERNAL: 99 };
+
+// Preserve legacy IDs stored on existing project records while the catalogue
+// presents detailed subtype names from the new category specifications.
+const LEGACY_SUBCATEGORY_ALIASES: Record<string, string> = {
+  INDUSTRIAL_SITE: "INDUSTRIAL_PLOTS",
+  INSTITUTIONAL_SITE: "HOSPITALS",
+  HOSPITALITY_PROPERTY: "HOTELS",
+  LAND_PARCEL: "RAW_LAND",
+  MIXED_USE_PROJECT: "MIXED_USE_TOWNSHIP",
+  REDEVELOPMENT_PROJECT: "REDEVELOPMENT",
+};
 
 export function getSubcategory(categoryId?: string | null, subcategoryId?: string | null, catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG): PropertySubcategory | undefined {
   if (!categoryId || !subcategoryId) return undefined;
-  return catalog.categories.find((category) => category.id === categoryId)?.subcategories.find((subcategory) => subcategory.id === subcategoryId);
+  const subcategories = catalog.categories.find((category) => category.id === categoryId)?.subcategories ?? [];
+  return subcategories.find((subcategory) => subcategory.id === subcategoryId)
+    ?? subcategories.find((subcategory) => subcategory.id === LEGACY_SUBCATEGORY_ALIASES[subcategoryId]);
 }
 
 export function resolvePropertyCategoryId(projectType?: string | null, subcategoryId?: string | null, catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG): string | undefined {
-  if (subcategoryId && catalog.categories.some((category) => category.subcategories.some((subcategory) => subcategory.id === subcategoryId))) {
-    return catalog.categories.find((category) => category.subcategories.some((subcategory) => subcategory.id === subcategoryId))?.id;
+  if (subcategoryId) {
+    const exact = catalog.categories.find((category) =>
+      category.subcategories.some((subcategory) => subcategory.id === subcategoryId));
+    if (exact) return exact.id;
+
+    const legacyTarget = LEGACY_SUBCATEGORY_ALIASES[subcategoryId];
+    if (legacyTarget) {
+      const aliased = catalog.categories.find((category) =>
+        category.subcategories.some((subcategory) => subcategory.id === legacyTarget));
+      if (aliased) return aliased.id;
+    }
   }
   if (projectType === "APARTMENT" || projectType === "VILLA" || projectType === "PLOTTED") return "RESIDENTIAL";
   return catalog.categories.find((category) => category.projectType === projectType)?.id;
@@ -455,6 +478,35 @@ export function validatePropertyDetails(value: unknown): { ok: true; value: Reco
   return { ok: true, value: value as Record<string, unknown> };
 }
 
+/**
+ * Validate category-specific facts on the server. A unit cannot write project
+ * fields (or vice versa), unknown keys are rejected, and INTERNAL values can
+ * only be written by admins. The catalogue argument is the database-backed
+ * catalogue, so admin-created custom fields remain supported.
+ */
+export function validatePropertyDetailsForScope(
+  value: unknown,
+  categoryId: string | null | undefined,
+  subcategoryId: string | null | undefined,
+  scope: PropertyFieldScope,
+  catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG,
+  allowInternal = false,
+): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
+  const base = validatePropertyDetails(value);
+  if (!base.ok) return base;
+  const allowed = new Set(allPropertyFields(categoryId, subcategoryId, catalog)
+    .filter((field) => field.scope === scope && (allowInternal || field.access !== "INTERNAL"))
+    .map((field) => field.key));
+  const invalidKeys = Object.keys(base.value).filter((key) => !allowed.has(key));
+  if (invalidKeys.length) {
+    return {
+      ok: false,
+      error: `Unsupported or restricted ${scope.toLowerCase()} property field(s): ${invalidKeys.slice(0, 8).join(", ")}.`,
+    };
+  }
+  return base;
+}
+
 export function allPropertyFields(categoryId?: string | null, subcategoryId?: string | null, catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG): PropertyFieldDefinition[] {
   const categoryFields = getSubcategory(categoryId, subcategoryId, catalog)?.fields ?? [];
   const all = [...catalog.sharedFields, ...categoryFields];
@@ -468,10 +520,11 @@ export function filterPropertyDetails(
   subcategoryId: string | null | undefined,
   viewerTier: PropertyAccessTier,
   catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG,
+  scope: PropertyFieldScope = "PROJECT",
 ): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const allowed = new Set(allPropertyFields(categoryId, subcategoryId, catalog)
-    .filter((field) => accessRank[field.access] <= accessRank[viewerTier])
+    .filter((field) => field.scope === scope && accessRank[field.access] <= accessRank[viewerTier])
     .map((field) => field.key));
   return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([key]) => allowed.has(key)));
 }

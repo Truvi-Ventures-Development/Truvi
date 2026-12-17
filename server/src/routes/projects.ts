@@ -20,11 +20,24 @@ const router = Router();
 router.use(authenticate);
 
 // The same catalogue drives developer data entry and buyer field visibility.
-router.get("/property-catalog", async (_req: AuthedRequest, res) => {
+router.get("/property-catalog", async (req: AuthedRequest, res) => {
   const catalog = await loadPropertyCatalog(getDb());
-  res.json({
+  // INTERNAL definitions are visible only to administrators. Keeping them out
+  // of the developer catalogue prevents internal negotiation / finance fields
+  // from being exposed through the form-definition API.
+  if (req.user?.role === "ADMIN") return res.json({ ...catalog });
+  const visibleCatalog = {
     ...catalog,
-  });
+    sharedFields: catalog.sharedFields.filter((field) => field.access !== "INTERNAL"),
+    categories: catalog.categories.map((category) => ({
+      ...category,
+      subcategories: category.subcategories.map((subcategory) => ({
+        ...subcategory,
+        fields: subcategory.fields.filter((field) => field.access !== "INTERNAL"),
+      })),
+    })),
+  };
+  res.json(visibleCatalog);
 });
 
 router.get("/", async (req: AuthedRequest, res) => {
