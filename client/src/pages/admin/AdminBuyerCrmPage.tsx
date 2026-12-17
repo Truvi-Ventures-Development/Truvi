@@ -538,6 +538,10 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
         if (audioRef.current !== audio) return;
         playbackBusyRef.current = false;
         setPlayingId(null);
+        audioRef.current = null;
+        audioCallIdRef.current = null;
+        audioUrlRef.current = null;
+        URL.revokeObjectURL(url);
         toast.error("The recording could not be decoded by the browser.");
       };
 
