@@ -2518,7 +2518,6 @@ export async function connectDB(url: string): Promise<boolean> {
     connectionErrorCode = typeof dbError?.code === "string" ? dbError.code : null;
     isConnected = false;
     await closeDb();
-    if (error instanceof FounderProvisioningConfigError) throw error;
     console.warn(
       `Database connection unavailable during ${connectionPhase}; continuing without it: ${connectionError.message}`,
     );
