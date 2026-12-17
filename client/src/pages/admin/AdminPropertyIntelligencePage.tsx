@@ -4,7 +4,9 @@ import { toast } from "sonner";
 import { Activity, Building2, CheckCircle2, ClipboardList, Layers3, Loader2, MapPinned, Plus, RefreshCw, ShieldCheck, Warehouse } from "lucide-react";
 
 type ProjectRow = { _id: string; name: string; city?: string | null; projectType?: string | null; subcategory?: string | null };
-type Category = { id: string; label: string; projectType: string; subcategories: Array<{ id: string; label: string; fields: Array<{ key: string; label: string; scope: "PROJECT" | "UNIT"; access: string }> }> };
+type CatalogueField = { key: string; label: string; scope: "PROJECT" | "UNIT"; access: "GUEST" | "REGISTERED" | "PREMIUM" | "INTERNAL"; group?: string; unit?: string };
+type Category = { id: string; label: string; projectType: string; subcategories: Array<{ id: string; label: string; fields: CatalogueField[] }> };
+type AccessTier = "GUEST" | "REGISTERED" | "PREMIUM";
 type InventoryRow = { _id: string; unitNumber: string; type: string; areaSqft: number; price: number; monthlyRent?: number | null; marketAvailabilityStatus: string; lastAvailabilityConfirmedAt?: string | null };
 type Structure = { phases: any[]; blocks: any[]; components: any[]; inventory: InventoryRow[]; approvals: any[]; verificationHistory: any[] };
 
@@ -25,6 +27,11 @@ export default function AdminPropertyIntelligencePage() {
   const [tab, setTab] = useState<"STRUCTURE" | "INVENTORY" | "LEGAL">("STRUCTURE");
   const [phaseName, setPhaseName] = useState("");
   const [phaseCode, setPhaseCode] = useState("");
+  const [blockName, setBlockName] = useState("");
+  const [blockCode, setBlockCode] = useState("");
+  const [blockType, setBlockType] = useState("Tower");
+  const [blockFloors, setBlockFloors] = useState("");
+  const [blockPhaseId, setBlockPhaseId] = useState("");
   const [componentName, setComponentName] = useState("");
   const [componentCategory, setComponentCategory] = useState("RESIDENTIAL");
   const [componentSubtype, setComponentSubtype] = useState("");
@@ -36,9 +43,17 @@ export default function AdminPropertyIntelligencePage() {
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [rentDrafts, setRentDrafts] = useState<Record<string, string>>({});
   const [savingUnitId, setSavingUnitId] = useState<string | null>(null);
+  const [accessPreviewCategory, setAccessPreviewCategory] = useState("RESIDENTIAL");
+  const [accessPreviewTier, setAccessPreviewTier] = useState<AccessTier>("GUEST");
 
   const selectedProject = projects.find((item) => item._id === projectId);
   const selectedCategory = categories.find((item) => item.id === componentCategory);
+  const previewCategory = categories.find((item) => item.id === accessPreviewCategory);
+  const previewFields = (previewCategory?.subcategories.flatMap((subcategory) => subcategory.fields) ?? [])
+    .filter((field, index, all) => all.findIndex((candidate) => candidate.key === field.key && candidate.scope === field.scope) === index);
+  const accessRank: Record<AccessTier, number> = { GUEST: 0, REGISTERED: 1, PREMIUM: 2 };
+  const visiblePreviewFields = previewFields.filter((field) => field.access !== "INTERNAL" && accessRank[field.access] <= accessRank[accessPreviewTier]);
+  const lockedPreviewFields = previewFields.filter((field) => field.access !== "INTERNAL" && accessRank[field.access] > accessRank[accessPreviewTier]);
 
   async function loadBootstrap() {
     setLoading(true);
@@ -94,6 +109,25 @@ export default function AdminPropertyIntelligencePage() {
       await loadStructure();
     } catch (error: any) {
       toast.error(error?.response?.data?.error || "Could not add phase.");
+    } finally { setSaving(false); }
+  }
+
+  async function createBlock() {
+    if (!projectId || !blockName.trim()) return;
+    setSaving(true);
+    try {
+      await api.post("/property-intelligence/projects/" + projectId + "/blocks", {
+        phaseId: blockPhaseId || undefined,
+        code: blockCode.trim() || undefined,
+        name: blockName.trim(),
+        blockType,
+        floorCount: blockFloors.trim() ? Number(blockFloors) : undefined,
+      });
+      setBlockName(""); setBlockCode(""); setBlockFloors("");
+      toast.success("Block / tower added.");
+      await loadStructure();
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || "Could not add block.");
     } finally { setSaving(false); }
   }
 
@@ -239,6 +273,7 @@ export default function AdminPropertyIntelligencePage() {
         <button onClick={() => setTab("STRUCTURE")} className={tab === "STRUCTURE" ? buttonClass + " border-sky-400/60 bg-sky-500/10 text-sky-200" : buttonClass}><Layers3 size={15}/> Project structure</button>
         <button onClick={() => setTab("INVENTORY")} className={tab === "INVENTORY" ? buttonClass + " border-sky-400/60 bg-sky-500/10 text-sky-200" : buttonClass}><Warehouse size={15}/> Inventory & pricing</button>
         <button onClick={() => setTab("LEGAL")} className={tab === "LEGAL" ? buttonClass + " border-sky-400/60 bg-sky-500/10 text-sky-200" : buttonClass}><ShieldCheck size={15}/> Legal & verification</button>
+        <button onClick={() => setTab("ACCESS")} className={tab === "ACCESS" ? buttonClass + " border-sky-400/60 bg-sky-500/10 text-sky-200" : buttonClass}><Activity size={15}/> Access simulator</button>
       </nav>
 
       {!projectId ? <section className={panelClass}><p className="text-sm text-muted-foreground">Select a project to manage its structure and inventory.</p></section>
@@ -262,7 +297,15 @@ export default function AdminPropertyIntelligencePage() {
 
           <section className={panelClass}>
             <div className="flex items-center gap-2"><Building2 size={17} className="text-sky-300"/><h3 className="font-semibold">Blocks / towers</h3></div>
-            <div className="mt-3 space-y-2">{structure.blocks.map((block) => <div key={block._id} className="rounded-xl border border-white/10 p-3"><p className="text-sm font-medium">{block.name}</p><p className="mt-1 text-xs text-muted-foreground">{block.blockType || "Block"} · {block.floorCount ?? "—"} floors</p></div>)}{!structure.blocks.length && <p className="text-xs text-muted-foreground">No blocks or towers added yet. Developers can currently create these through the project structure API.</p>}</div>
+            <div className="mt-3 space-y-2">{structure.blocks.map((block) => <div key={block._id} className="rounded-xl border border-white/10 p-3"><p className="text-sm font-medium">{block.name}</p><p className="mt-1 text-xs text-muted-foreground">{block.blockType || "Block"} · {block.floorCount ?? "—"} floors</p></div>)}{!structure.blocks.length && <p className="text-xs text-muted-foreground">No blocks or towers added yet.</p>}</div>
+            <div className="mt-4 grid gap-2 sm:grid-cols-2">
+              <input className={inputClass} placeholder="Block / tower name" value={blockName} onChange={(e) => setBlockName(e.target.value)}/>
+              <input className={inputClass} placeholder="Code (optional)" value={blockCode} onChange={(e) => setBlockCode(e.target.value)}/>
+              <select className={inputClass} value={blockType} onChange={(e) => setBlockType(e.target.value)}><option>Tower</option><option>Block</option><option>Building</option><option>Industrial zone</option><option>Warehouse</option><option>Campus block</option></select>
+              <input className={inputClass} type="number" min="0" placeholder="Number of floors" value={blockFloors} onChange={(e) => setBlockFloors(e.target.value)}/>
+              <select className={inputClass + " sm:col-span-2"} value={blockPhaseId} onChange={(e) => setBlockPhaseId(e.target.value)}><option value="">No phase assigned</option>{structure.phases.map((phase) => <option key={phase._id} value={phase._id}>{phase.name}</option>)}</select>
+            </div>
+            <button className={buttonClass + " mt-2"} onClick={() => void createBlock()} disabled={saving || !blockName.trim()}><Plus size={14}/> Add block / tower</button>
           </section>
 
           <section className={panelClass}>
@@ -283,7 +326,39 @@ export default function AdminPropertyIntelligencePage() {
           </div>)}
           {!structure.inventory.length && <p className="text-sm text-muted-foreground">No unit-level inventory rows exist for this project yet.</p>}</div>
         </section>
-      ) : (
+      ) : tab === "ACCESS" ? (
+        <section className={panelClass}>
+          <div className="flex items-center gap-2"><Activity size={17} className="text-sky-300"/><h3 className="font-semibold">Guest / free / paid field access simulator</h3></div>
+          <p className="mt-1 text-xs text-muted-foreground">Preview fields available at each customer tier. Internal-only records remain admin-only and are excluded from customer access.</p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <label className="text-xs text-muted-foreground">Property sector
+              <select className={inputClass} value={accessPreviewCategory} onChange={(e) => setAccessPreviewCategory(e.target.value)}>
+                {categories.map((category) => <option key={category.id} value={category.id}>{category.label}</option>)}
+              </select>
+            </label>
+            <label className="text-xs text-muted-foreground">Customer access level
+              <select className={inputClass} value={accessPreviewTier} onChange={(e) => setAccessPreviewTier(e.target.value as AccessTier)}>
+                <option value="GUEST">Guest (public)</option><option value="REGISTERED">Free login</option><option value="PREMIUM">Paid Buyer Pro</option>
+              </select>
+            </label>
+          </div>
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-white/10 p-3"><p className="text-2xl font-semibold">{visiblePreviewFields.length}</p><p className="text-xs text-muted-foreground">Visible fields</p></div>
+            <div className="rounded-xl border border-white/10 p-3"><p className="text-2xl font-semibold">{lockedPreviewFields.length}</p><p className="text-xs text-muted-foreground">Locked for this tier</p></div>
+            <div className="rounded-xl border border-white/10 p-3"><p className="text-2xl font-semibold">{previewFields.filter((field) => field.access === "INTERNAL").length}</p><p className="text-xs text-muted-foreground">Internal-only (admin)</p></div>
+          </div>
+          <div className="mt-4 grid gap-3 lg:grid-cols-2">
+            <div className="rounded-xl border border-white/10 p-3">
+              <h4 className="text-sm font-semibold text-emerald-300">Visible fields</h4>
+              <div className="mt-2 space-y-2">{visiblePreviewFields.map((field) => <div key={field.scope + field.key} className="flex items-center justify-between gap-3 border-b border-white/5 pb-2 text-xs"><span>{field.label}</span><span className="shrink-0 text-muted-foreground">{field.scope} · {field.access}</span></div>)}{!visiblePreviewFields.length && <p className="text-xs text-muted-foreground">No subtype fields are defined for this sector.</p>}</div>
+            </div>
+            <div className="rounded-xl border border-white/10 p-3">
+              <h4 className="text-sm font-semibold text-amber-300">Locked fields</h4>
+              <div className="mt-2 space-y-2">{lockedPreviewFields.map((field) => <div key={field.scope + field.key} className="flex items-center justify-between gap-3 border-b border-white/5 pb-2 text-xs"><span>{field.label}</span><span className="shrink-0 text-muted-foreground">{field.access}</span></div>)}{!lockedPreviewFields.length && <p className="text-xs text-muted-foreground">No additional fields are locked at this tier.</p>}</div>
+            </div>
+          </div>
+        </section>
+      ) : tab === "LEGAL" ? (
         <div className="grid gap-4 xl:grid-cols-2">
           <section className={panelClass}>
             <div className="flex items-center gap-2"><ShieldCheck size={17} className="text-sky-300"/><h3 className="font-semibold">Regulatory approvals</h3></div>
