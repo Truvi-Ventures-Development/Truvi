@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { zodMessage } from "../lib/validationError";
-import { and, asc, eq, inArray, lt, or } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt, or } from "drizzle-orm";
 import { getDb } from "../config/db";
 import { units, projects, UnitStatus } from "../db/schema";
 import { isValidId } from "../lib/ids";
@@ -186,6 +186,11 @@ router.post("/:id/lock", requireRole("CP"), async (req: AuthedRequest, res) => {
     if (!project) return { kind: "missing" as const };
     if (project.availabilityStatus === "SOLD_OUT") return { kind: "project-sold-out" as const };
 
+    // A channel partner may only lock inventory that is publicly marked
+    // AVAILABLE and whose availability was explicitly reconfirmed within the
+    // catalogue's 30-day freshness window. Keep this in the atomic UPDATE
+    // predicate so a concurrent market-status change cannot be bypassed.
+    const marketAvailabilityFreshAfter = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
     const [unit] = await tx
       .update(units)
       .set({
@@ -196,11 +201,13 @@ router.post("/:id/lock", requireRole("CP"), async (req: AuthedRequest, res) => {
       .where(
         and(
           eq(units._id, unitId),
+          eq(units.marketAvailabilityStatus, "AVAILABLE"),
+          gte(units.lastAvailabilityConfirmedAt, marketAvailabilityFreshAfter),
           or(eq(units.status, "AVAILABLE"), and(eq(units.status, "LOCKED"), lt(units.lockExpiresAt, now)))
         )
       )
       .returning();
-    return unit ? { kind: "locked" as const, unit } : { kind: "unavailable" as const };
+    return unit ? { kind: "locked" as const, unit } : { kind: "unavailable" as const, unitId };
   });
 
   if (outcome.kind === "missing") return res.status(404).json({ error: "Unit not found" });
@@ -210,7 +217,7 @@ router.post("/:id/lock", requireRole("CP"), async (req: AuthedRequest, res) => {
   if (outcome.kind === "unavailable") {
     const [exists] = await db.select({ _id: units._id }).from(units).where(eq(units._id, unitId));
     if (!exists) return res.status(404).json({ error: "Unit not found" });
-    return res.status(409).json({ error: "This unit is already locked, reserved, or sold" });
+    return res.status(409).json({ error: "This unit is already locked or is not currently confirmed as market-available. Ask the project administrator to reconfirm availability." });
   }
   const unit = outcome.unit;
 
