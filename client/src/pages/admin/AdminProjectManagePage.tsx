@@ -145,7 +145,7 @@ export default function AdminProjectManagePage() {
       <ProjectProgressEditor project={project} onUpdated={setProject} />
 
       {/* Plots / units */}
-      <UnitsManager projectId={project._id} />
+      <UnitsManager projectId={project._id} projectType={project.projectType} subcategory={project.subcategory} />
 
       {/* Nearby amenities buyers see — curate real places & distances */}
       <div className="mt-8">
