@@ -1,7 +1,7 @@
 import type { Db } from "../db";
 import { connectDb, closeDb, getDb } from "../db";
 import { VERIFICATION_BOOT_SQL, ensureVerificationDefaults } from "../db/verificationBootSql";
-import { ensureDefaultFounder, FounderProvisioningConfigError } from "../db/bootstrapFounder";
+import { ensureDefaultFounder } from "../db/bootstrapFounder";
 import { seedPropertyCatalogDefaults } from "../lib/propertyCatalogStore";
 
 let isConnected = false;
@@ -11,6 +11,7 @@ let connectionErrorCode: string | null = null;
 let propertyCatalogReady = false;
 let propertyCatalogError: Error | null = null;
 let propertyCatalogBootstrapPromise: Promise<void> | null = null;
+let founderBootstrapPromise: Promise<void> | null = null;
 
 /**
  * Property catalogue defaults are a product-data bootstrap, not a prerequisite
@@ -18,6 +19,32 @@ let propertyCatalogBootstrapPromise: Promise<void> | null = null;
  * online and retry independently so one catalogue migration issue cannot leave
  * every /api route (including /api/auth/login) stuck behind database_starting.
  */
+function startFounderProvisioning(db: Db): void {
+  if (founderBootstrapPromise) return;
+
+  founderBootstrapPromise = (async () => {
+    const retryDelays = [0, 5_000, 15_000];
+    for (let attempt = 0; attempt < retryDelays.length; attempt += 1) {
+      if (retryDelays[attempt] > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, retryDelays[attempt]));
+      }
+      try {
+        await ensureDefaultFounder(db);
+        console.log("[startup] Founder account provisioning check completed.");
+        return;
+      } catch (error) {
+        console.error(
+          `[startup] Founder provisioning attempt ${attempt + 1}/${retryDelays.length} failed:`,
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    }
+    console.error("[startup] Founder provisioning did not complete; existing accounts remain available for sign-in.");
+  })().finally(() => {
+    founderBootstrapPromise = null;
+  });
+}
+
 function startPropertyCatalogBootstrap(db: Db): void {
   if (propertyCatalogReady || propertyCatalogBootstrapPromise) return;
 
@@ -2472,21 +2499,17 @@ export async function connectDB(url: string): Promise<boolean> {
     connectionPhase = "schema";
     await ensureSchema(db);
 
-    connectionPhase = "founder_provisioning";
-    // Founder provisioning is part of the account foundation, but missing
-    // founder passwords must never prevent existing users from signing in.
-    // ensureDefaultFounder() already skips new founders with no password.
-    await ensureDefaultFounder(db);
-
-    // Mark the core application database ready before running non-auth product
-    // catalogue seeding. The catalogue seed is transactional and retries on its
-    // own; login, refresh and other existing APIs must not be held hostage by it.
+    // A successful connection + additive schema pass is sufficient for the
+    // core API to become available. Founder provisioning and property-catalogue
+    // seeding are idempotent product bootstraps; they must not block existing
+    // users from signing in if an optional insert or legacy-data repair fails.
     isConnected = true;
     connectionPhase = "ready";
     connectionError = null;
     connectionErrorCode = null;
     console.log("Supabase (Postgres) connected");
 
+    startFounderProvisioning(db);
     startPropertyCatalogBootstrap(db);
     return true;
   } catch (error) {
@@ -2508,6 +2531,8 @@ export async function disconnectDB(): Promise<void> {
   await closeDb();
   isConnected = false;
   connectionError = null;
+  connectionErrorCode = null;
+  connectionPhase = "idle";
 }
 
 export function getDatabaseStatus(): {
