@@ -124,6 +124,13 @@ export default function UnitsManager({ projectId, projectType, subcategory }: Un
       toast.error("Fill plot number, type, a positive area and price");
       return;
     }
+    const missingUnitFields = unitFields.filter((field) => field.required &&
+      (unitDetails[field.key] === undefined || unitDetails[field.key] === null || unitDetails[field.key] === "")
+    );
+    if (missingUnitFields.length) {
+      toast.error("Complete required inventory fields: " + missingUnitFields.map((field) => field.label).join(", "));
+      return;
+    }
     setAdding(true);
     try {
       const res = await api.post("/units", {
@@ -186,6 +193,13 @@ export default function UnitsManager({ projectId, projectType, subcategory }: Un
     const priceNum = Number(edit.price);
     if (!edit.unitNumber.trim() || !edit.type.trim() || !(areaNum > 0) || !(priceNum > 0)) {
       toast.error("Fill plot number, type, a positive area and price");
+      return;
+    }
+    const missingUnitFields = unitFields.filter((field) => field.required &&
+      (edit.propertyDetails[field.key] === undefined || edit.propertyDetails[field.key] === null || edit.propertyDetails[field.key] === "")
+    );
+    if (missingUnitFields.length) {
+      toast.error("Complete required inventory fields: " + missingUnitFields.map((field) => field.label).join(", "));
       return;
     }
     setBusyId(u._id);
