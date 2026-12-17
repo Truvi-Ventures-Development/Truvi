@@ -92,7 +92,7 @@ router.get("/", async (_req, res) => {
     mediaMap.set(id, [...list].sort((a, b) => (a.type === b.type ? 0 : a.type === "image" ? -1 : 1)));
   }
 
-  const availabilityFreshnessMs = 90 * 24 * 60 * 60 * 1000;
+  const availabilityFreshnessMs = 30 * 24 * 60 * 60 * 1000;
   const statsById = new Map<string, { unitCount: number; available: number; unverifiedAvailability: number; lastAvailabilityConfirmedAt: Date | null; maxUnitNo: number; minPrice: number | null; maxPrice: number | null; minRate: number | null; minAreaSqft: number | null; maxAreaSqft: number | null }>();
   for (const unit of unitRows) {
     const id = String(unit.projectId);
