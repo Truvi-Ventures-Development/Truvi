@@ -18,6 +18,7 @@ const panelClass = "rounded-2xl border border-white/10 bg-card/60 p-4 shadow-lg"
 export default function AdminPropertyIntelligencePage() {
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [sharedFields, setSharedFields] = useState<CatalogueField[]>([]);
   const [overview, setOverview] = useState<any>(null);
   const [projectId, setProjectId] = useState("");
   const [structure, setStructure] = useState<Structure | null>(null);
@@ -49,7 +50,7 @@ export default function AdminPropertyIntelligencePage() {
   const selectedProject = projects.find((item) => item._id === projectId);
   const selectedCategory = categories.find((item) => item.id === componentCategory);
   const previewCategory = categories.find((item) => item.id === accessPreviewCategory);
-  const previewFields = (previewCategory?.subcategories.flatMap((subcategory) => subcategory.fields) ?? [])
+  const previewFields = [...sharedFields, ...(previewCategory?.subcategories.flatMap((subcategory) => subcategory.fields) ?? [])]
     .filter((field, index, all) => all.findIndex((candidate) => candidate.key === field.key && candidate.scope === field.scope) === index);
   const accessRank: Record<AccessTier, number> = { GUEST: 0, REGISTERED: 1, PREMIUM: 2 };
   const visiblePreviewFields = previewFields.filter((field) => field.access !== "INTERNAL" && accessRank[field.access] <= accessRank[accessPreviewTier]);
@@ -67,6 +68,7 @@ export default function AdminPropertyIntelligencePage() {
       const nextProjects = responses[1].data.projects ?? [];
       setProjects(nextProjects);
       setCategories(responses[2].data.categories ?? []);
+      setSharedFields(responses[2].data.sharedFields ?? []);
       setProjectId((current) => current || nextProjects[0]?._id || "");
     } catch (error: any) {
       toast.error(error?.response?.data?.error || "Could not load property intelligence.");
