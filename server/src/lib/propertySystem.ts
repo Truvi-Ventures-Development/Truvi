@@ -49,6 +49,8 @@ export interface PropertyCatalog {
   sharedFields: PropertyFieldDefinition[];
   amenities: PropertyAmenityDefinition[];
   commercialAmenities: PropertyAmenityDefinition[];
+  /** Category-scoped amenity catalogues for non-commercial property sectors. */
+  categoryAmenities?: Record<string, PropertyAmenityDefinition[]>;
   accessTiers: Array<{ id: PropertyAccessTier; label: string; description: string }>;
   accessMatrix: Record<PropertyAccessTier, string[]>;
   mediaGuidelines: PropertyMediaGuidelines;
@@ -417,6 +419,7 @@ export const DEFAULT_PROPERTY_CATALOG: PropertyCatalog = {
   sharedFields: PROPERTY_SHARED_FIELDS,
   amenities: PROPERTY_AMENITIES,
   commercialAmenities: COMMERCIAL_AMENITIES,
+  categoryAmenities: EXTENDED_CATEGORY_AMENITIES,
   accessTiers: PROPERTY_ACCESS_TIERS,
   accessMatrix: PROPERTY_ACCESS_MATRIX,
   mediaGuidelines: PROPERTY_MEDIA_GUIDELINES,
