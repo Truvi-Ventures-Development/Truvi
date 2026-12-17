@@ -216,7 +216,23 @@ export async function seedPropertyCatalogDefaults(db: Db): Promise<void> {
       }));
     if (newCategories.length) await tx.insert(propertyCategories).values(newCategories);
 
-    const subcategoryIds = new Set(savedSubcategories.map((item) => item.id));
+    // Remove only the old generic placeholder definitions introduced by
+    // the first catalog draft. Project rows keep their text subtype value and
+    // getPropertySubcategory resolves those legacy IDs through explicit aliases.
+    for (const legacyId of [
+      "INDUSTRIAL_SITE",
+      "INSTITUTIONAL_SITE",
+      "HOSPITALITY_PROPERTY",
+      "LAND_PARCEL",
+      "MIXED_USE_PROJECT",
+      "REDEVELOPMENT_PROJECT",
+    ]) {
+      await tx.delete(propertySubcategories).where(eq(propertySubcategories.id, legacyId));
+    }
+
+    const subcategoryIds = new Set(savedSubcategories
+      .filter((item) => !["INDUSTRIAL_SITE", "INSTITUTIONAL_SITE", "HOSPITALITY_PROPERTY", "LAND_PARCEL", "MIXED_USE_PROJECT", "REDEVELOPMENT_PROJECT"].includes(item.id))
+      .map((item) => item.id));
     const newSubcategories = DEFAULT_PROPERTY_CATALOG.categories.flatMap((category) =>
       category.subcategories.filter((item) => !subcategoryIds.has(item.id)).map((item, sortOrder) => ({
         id: item.id,
