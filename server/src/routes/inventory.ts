@@ -92,10 +92,11 @@ router.get("/", async (_req, res) => {
     mediaMap.set(id, [...list].sort((a, b) => (a.type === b.type ? 0 : a.type === "image" ? -1 : 1)));
   }
 
-  const statsById = new Map<string, { unitCount: number; available: number; maxUnitNo: number; minPrice: number | null; maxPrice: number | null; minRate: number | null; minAreaSqft: number | null; maxAreaSqft: number | null }>();
+  const availabilityFreshnessMs = 90 * 24 * 60 * 60 * 1000;
+  const statsById = new Map<string, { unitCount: number; available: number; unverifiedAvailability: number; lastAvailabilityConfirmedAt: Date | null; maxUnitNo: number; minPrice: number | null; maxPrice: number | null; minRate: number | null; minAreaSqft: number | null; maxAreaSqft: number | null }>();
   for (const unit of unitRows) {
     const id = String(unit.projectId);
-    const existing = statsById.get(id) ?? { unitCount: 0, available: 0, maxUnitNo: 0, minPrice: null, maxPrice: null, minRate: null, minAreaSqft: null, maxAreaSqft: null };
+    const existing = statsById.get(id) ?? { unitCount: 0, available: 0, unverifiedAvailability: 0, lastAvailabilityConfirmedAt: null, maxUnitNo: 0, minPrice: null, maxPrice: null, minRate: null, minAreaSqft: null, maxAreaSqft: null };
     const nextMinPrice = existing.minPrice === null || unit.price < existing.minPrice ? unit.price : existing.minPrice;
     const nextMaxPrice = existing.maxPrice === null || unit.price > existing.maxPrice ? unit.price : existing.maxPrice;
     const unitRate = unit.areaSqft > 0 ? unit.price / unit.areaSqft : null;
@@ -104,9 +105,23 @@ router.get("/", async (_req, res) => {
     // The developer often enters the total plot count as the unit number ("32");
     // track the largest numeric unit number so the card can show that count.
     const num = unitNumberToInt(unit.unitNumber);
+    const availabilityConfirmedAt = unit.lastAvailabilityConfirmedAt ?? null;
+    const availabilityIsFresh = Boolean(
+      unit.marketAvailabilityStatus === "AVAILABLE" &&
+      availabilityConfirmedAt &&
+      Date.now() - availabilityConfirmedAt.getTime() <= availabilityFreshnessMs
+    );
+    const availabilityNeedsReview = !availabilityConfirmedAt ||
+      Date.now() - availabilityConfirmedAt.getTime() > availabilityFreshnessMs ||
+      unit.marketAvailabilityStatus === "UNVERIFIED";
+    const latestAvailabilityAt = availabilityConfirmedAt && (
+      !existing.lastAvailabilityConfirmedAt || availabilityConfirmedAt > existing.lastAvailabilityConfirmedAt
+    ) ? availabilityConfirmedAt : existing.lastAvailabilityConfirmedAt;
     statsById.set(id, {
       unitCount: existing.unitCount + 1,
-      available: existing.available + (unit.status === "AVAILABLE" ? 1 : 0),
+      available: existing.available + (availabilityIsFresh ? 1 : 0),
+      unverifiedAvailability: existing.unverifiedAvailability + (availabilityNeedsReview ? 1 : 0),
+      lastAvailabilityConfirmedAt: latestAvailabilityAt,
       maxUnitNo: num > existing.maxUnitNo ? num : existing.maxUnitNo,
       minPrice: nextMinPrice,
       maxPrice: nextMaxPrice,
@@ -134,6 +149,8 @@ router.get("/", async (_req, res) => {
       } : null,
       unitCount: stats?.unitCount ?? 0,
       availableUnits: stats?.available ?? 0,
+      availabilityNeedsReviewCount: stats?.unverifiedAvailability ?? 0,
+      lastAvailabilityConfirmedAt: stats?.lastAvailabilityConfirmedAt ?? null,
       plotCount: displayPlotCount(project.totalUnits, stats?.maxUnitNo ?? 0, stats?.unitCount ?? 0),
       minPrice: stats?.minPrice ?? null,
       maxPrice: stats?.maxPrice ?? null,
