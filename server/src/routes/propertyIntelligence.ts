@@ -22,6 +22,10 @@ import { logAudit } from "../services/audit";
 const router = Router();
 router.use(authenticate);
 
+function routeParam(value: string | string[] | undefined): string {
+  return Array.isArray(value) ? value[0] ?? "" : value ?? "";
+}
+
 const MARKET_STATUSES = [
   "AVAILABLE", "RESERVED", "BOOKED", "SOLD", "ON_HOLD",
   "UNDER_NEGOTIATION", "LEASED", "OCCUPIED", "NOT_FOR_SALE", "UNVERIFIED",
@@ -141,7 +145,7 @@ router.get("/admin/overview", requireRole("ADMIN"), async (_req, res) => {
 });
 
 router.get("/projects/:projectId/structure", requireRole("ADMIN", "DEVELOPER"), async (req: AuthedRequest, res) => {
-  const access = await loadWritableProject(req, req.params.projectId);
+  const access = await loadWritableProject(req, routeParam(req.params.projectId));
   if ("error" in access) return res.status(403).json({ error: access.error });
   const [phases, blocks, components, inventory, approvals, verificationHistory] = await Promise.all([
     getDb().select().from(projectPhases).where(eq(projectPhases.projectId, access.project._id)).orderBy(desc(projectPhases.createdAt)),
@@ -168,7 +172,7 @@ router.get("/projects/:projectId/structure", requireRole("ADMIN", "DEVELOPER"), 
 });
 
 router.post("/projects/:projectId/phases", requireRole("ADMIN", "DEVELOPER"), async (req: AuthedRequest, res) => {
-  const access = await loadWritableProject(req, req.params.projectId);
+  const access = await loadWritableProject(req, routeParam(req.params.projectId));
   if ("error" in access) return res.status(403).json({ error: access.error });
   const parsed = phaseSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid phase details.", issues: parsed.error.flatten() });
@@ -193,7 +197,7 @@ router.post("/projects/:projectId/phases", requireRole("ADMIN", "DEVELOPER"), as
 });
 
 router.post("/projects/:projectId/blocks", requireRole("ADMIN", "DEVELOPER"), async (req: AuthedRequest, res) => {
-  const access = await loadWritableProject(req, req.params.projectId);
+  const access = await loadWritableProject(req, routeParam(req.params.projectId));
   if ("error" in access) return res.status(403).json({ error: access.error });
   const parsed = blockSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid block details.", issues: parsed.error.flatten() });
@@ -220,7 +224,7 @@ router.post("/projects/:projectId/blocks", requireRole("ADMIN", "DEVELOPER"), as
 });
 
 router.post("/projects/:projectId/components", requireRole("ADMIN", "DEVELOPER"), async (req: AuthedRequest, res) => {
-  const access = await loadWritableProject(req, req.params.projectId);
+  const access = await loadWritableProject(req, routeParam(req.params.projectId));
   if ("error" in access) return res.status(403).json({ error: access.error });
   const parsed = componentSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid mixed-use component.", issues: parsed.error.flatten() });
@@ -255,7 +259,7 @@ router.post("/projects/:projectId/components", requireRole("ADMIN", "DEVELOPER")
 });
 
 router.patch("/inventory/:unitId/availability", requireRole("ADMIN", "DEVELOPER"), async (req: AuthedRequest, res) => {
-  const access = await loadWritableUnit(req, req.params.unitId);
+  const access = await loadWritableUnit(req, routeParam(req.params.unitId));
   if ("error" in access) return res.status(403).json({ error: access.error });
   const parsed = availabilitySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid availability update.", issues: parsed.error.flatten() });
@@ -283,7 +287,7 @@ router.patch("/inventory/:unitId/availability", requireRole("ADMIN", "DEVELOPER"
 });
 
 router.patch("/inventory/:unitId/pricing", requireRole("ADMIN", "DEVELOPER"), async (req: AuthedRequest, res) => {
-  const access = await loadWritableUnit(req, req.params.unitId);
+  const access = await loadWritableUnit(req, routeParam(req.params.unitId));
   if ("error" in access) return res.status(403).json({ error: access.error });
   const parsed = priceSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid price update.", issues: parsed.error.flatten() });
@@ -326,7 +330,7 @@ router.patch("/inventory/:unitId/pricing", requireRole("ADMIN", "DEVELOPER"), as
 });
 
 router.get("/inventory/:unitId/history", requireRole("ADMIN", "DEVELOPER"), async (req: AuthedRequest, res) => {
-  const access = await loadWritableUnit(req, req.params.unitId);
+  const access = await loadWritableUnit(req, routeParam(req.params.unitId));
   if ("error" in access) return res.status(403).json({ error: access.error });
   const [availability, pricing] = await Promise.all([
     getDb().select().from(inventoryAvailabilityHistory).where(eq(inventoryAvailabilityHistory.unitId, access.unit._id)).orderBy(desc(inventoryAvailabilityHistory.confirmedAt)).limit(200),
@@ -336,7 +340,7 @@ router.get("/inventory/:unitId/history", requireRole("ADMIN", "DEVELOPER"), asyn
 });
 
 router.post("/projects/:projectId/approvals", requireRole("ADMIN", "DEVELOPER"), async (req: AuthedRequest, res) => {
-  const access = await loadWritableProject(req, req.params.projectId);
+  const access = await loadWritableProject(req, routeParam(req.params.projectId));
   if ("error" in access) return res.status(403).json({ error: access.error });
   const parsed = approvalSchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "Invalid regulatory approval.", issues: parsed.error.flatten() });
@@ -362,10 +366,10 @@ router.post("/projects/:projectId/approvals", requireRole("ADMIN", "DEVELOPER"),
 });
 
 router.patch("/projects/:projectId/approvals/:approvalId/review", requireRole("ADMIN"), async (req: AuthedRequest, res) => {
-  const projectId = req.params.projectId;
-  if (!isValidId(projectId) || !isValidId(req.params.approvalId)) return res.status(400).json({ error: "Invalid approval ID." });
+  const projectId = routeParam(req.params.projectId);
+  if (!isValidId(projectId) || !isValidId(routeParam(req.params.approvalId))) return res.status(400).json({ error: "Invalid approval ID." });
   const [approval] = await getDb().select().from(projectRegulatoryApprovals)
-    .where(and(eq(projectRegulatoryApprovals._id, req.params.approvalId), eq(projectRegulatoryApprovals.projectId, projectId))).limit(1);
+    .where(and(eq(projectRegulatoryApprovals._id, routeParam(req.params.approvalId)), eq(projectRegulatoryApprovals.projectId, projectId))).limit(1);
   if (!approval) return res.status(404).json({ error: "Approval not found." });
   const schema = z.object({ status: z.enum(["APPROVED", "REJECTED", "EXPIRED", "UNVERIFIED"]), verificationNotes: z.string().max(2000).optional() });
   const parsed = schema.safeParse(req.body);
@@ -383,8 +387,8 @@ router.patch("/projects/:projectId/approvals/:approvalId/review", requireRole("A
 });
 
 router.post("/projects/:projectId/verification", requireRole("ADMIN", "VERIFIER"), async (req: AuthedRequest, res) => {
-  if (!isValidId(req.params.projectId)) return res.status(400).json({ error: "Invalid project ID." });
-  const [project] = await getDb().select().from(projects).where(eq(projects._id, req.params.projectId)).limit(1);
+  if (!isValidId(routeParam(req.params.projectId))) return res.status(400).json({ error: "Invalid project ID." });
+  const [project] = await getDb().select().from(projects).where(eq(projects._id, routeParam(req.params.projectId))).limit(1);
   if (!project) return res.status(404).json({ error: "Project not found." });
   const schema = z.object({
     newStatus: z.enum(["UNVERIFIED", "IN_REVIEW", "VERIFIED", "REJECTED", "EXPIRED"]),
@@ -422,9 +426,9 @@ router.post("/projects/:projectId/verification", requireRole("ADMIN", "VERIFIER"
 });
 
 router.get("/projects/:projectId/verification-history", requireRole("ADMIN", "VERIFIER"), async (req: AuthedRequest, res) => {
-  if (!isValidId(req.params.projectId)) return res.status(400).json({ error: "Invalid project ID." });
+  if (!isValidId(routeParam(req.params.projectId))) return res.status(400).json({ error: "Invalid project ID." });
   const history = await getDb().select().from(projectVerificationHistory)
-    .where(eq(projectVerificationHistory.projectId, req.params.projectId))
+    .where(eq(projectVerificationHistory.projectId, routeParam(req.params.projectId)))
     .orderBy(desc(projectVerificationHistory.reviewedAt)).limit(200);
   res.json({ history });
 });
