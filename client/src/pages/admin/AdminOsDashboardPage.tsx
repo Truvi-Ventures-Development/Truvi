@@ -16,6 +16,7 @@ import {
   Users,
   UserCheck,
   Building2,
+  Layers3,
   Target,
   Wallet,
   ShieldCheck,
