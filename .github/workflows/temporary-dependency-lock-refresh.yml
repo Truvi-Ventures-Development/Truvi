@@ -6,7 +6,7 @@ on:
       - fix/inventory-market-availability-lock-guard
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   refresh-and-verify:
@@ -35,11 +35,14 @@ jobs:
       - name: Run complete server tests with built frontend available
         working-directory: server
         run: npm test
-      - name: Upload refreshed npm lockfiles
-        uses: actions/upload-artifact@v4
-        with:
-          name: refreshed-dependency-lockfiles
-          path: |
-            server/package-lock.json
-            client/package-lock.json
-          if-no-files-found: error
+      - name: Commit only verified dependency lockfiles
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add server/package-lock.json client/package-lock.json
+          if git diff --cached --quiet; then
+            echo "No dependency lockfile changes are needed."
+          else
+            git commit -m "fix(deps): update patched npm dependency lockfiles"
+            git push
+          fi
