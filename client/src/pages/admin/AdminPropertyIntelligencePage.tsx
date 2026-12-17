@@ -375,7 +375,7 @@ export default function AdminPropertyIntelligencePage() {
             <div className="mt-3 space-y-2">{structure.verificationHistory.map((entry) => <div key={entry._id} className="rounded-xl border border-white/10 p-3"><div className="flex justify-between gap-3"><p className="text-sm font-semibold">{entry.newStatus}</p><time className="text-[10px] text-muted-foreground">{new Date(entry.reviewedAt).toLocaleString("en-IN")}</time></div><p className="mt-1 text-xs text-muted-foreground">{entry.verificationType} · {entry.reason || "No note"}</p></div>)}{!structure.verificationHistory.length && <p className="text-xs text-muted-foreground">No verification history.</p>}</div>
           </section>
         </div>
-      )}
+      ) : null}
     </main>
   );
 }
