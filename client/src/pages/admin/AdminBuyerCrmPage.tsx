@@ -342,9 +342,13 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [loadingRec, setLoadingRec] = useState<string | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+  const audioCallIdRef = useRef<string | null>(null);
+  const playbackBusyRef = useRef(false);
+  const playbackRequestRef = useRef(false);
 
-  const loadCalls = useCallback(async () => {
-    setCallLoading(true);
+  const loadCalls = useCallback(async (options: { silent?: boolean } = {}) => {
+    if (!options.silent) setCallLoading(true);
     try {
       const params: Record<string, string> = {};
       if (callStatus) params.status = callStatus;
@@ -353,21 +357,21 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
       const res = await api.get("/admin/calls", { params });
       setCallRows(res.data.calls ?? []);
     } catch {
-      // quiet fallback
+      // Keep the existing call list visible if a background refresh fails.
     } finally {
-      setCallLoading(false);
+      if (!options.silent) setCallLoading(false);
     }
   }, [callStatus, callFrom, callTo]);
 
-  const loadCallAutomation = useCallback(async () => {
-    setAutomationLoading(true);
+  const loadCallAutomation = useCallback(async (options: { silent?: boolean } = {}) => {
+    if (!options.silent) setAutomationLoading(true);
     try {
       const res = await api.get("/admin/calls/automation");
       setCallAutomation(res.data);
     } catch {
       // Non-admin CRM views do not have access to the autonomous-call controls.
     } finally {
-      setAutomationLoading(false);
+      if (!options.silent) setAutomationLoading(false);
     }
   }, []);
 
@@ -381,11 +385,33 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
   useEffect(() => {
     if (tab !== "calls") return;
     const refreshId = window.setInterval(() => {
-      void loadCalls();
-      void loadCallAutomation();
+      // Do not replace the call table with a loading state while audio is
+      // downloading or playing. Background refreshes are intentionally silent.
+      if (playbackBusyRef.current || playbackRequestRef.current) return;
+      void loadCalls({ silent: true });
+      void loadCallAutomation({ silent: true });
     }, 15_000);
     return () => window.clearInterval(refreshId);
   }, [tab, loadCalls, loadCallAutomation]);
+
+  useEffect(() => () => {
+    const audio = audioRef.current;
+    if (audio) {
+      audio.onplay = null;
+      audio.onpause = null;
+      audio.onended = null;
+      audio.onerror = null;
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    }
+    if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+    audioRef.current = null;
+    audioUrlRef.current = null;
+    audioCallIdRef.current = null;
+    playbackBusyRef.current = false;
+    playbackRequestRef.current = false;
+  }, []);
 
   async function setAutoCalling(enabled: boolean) {
     setAutomationSaving(true);
@@ -436,24 +462,96 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
   }
 
   async function playRecording(id: string) {
-    if (playingId === id && audioRef.current) {
-      audioRef.current.pause();
-      setPlayingId(null);
+    const currentAudio = audioRef.current;
+    if (currentAudio && audioCallIdRef.current === id) {
+      if (currentAudio.paused) {
+        playbackBusyRef.current = true;
+        try {
+          await currentAudio.play();
+          setPlayingId(id);
+        } catch {
+          playbackBusyRef.current = false;
+          toast.error("Couldn't resume this recording. Try loading it again.");
+        }
+      } else {
+        currentAudio.pause();
+        playbackBusyRef.current = false;
+        setPlayingId(null);
+      }
       return;
     }
+
+    // Ignore double-clicks while a recording request is already in flight.
+    if (playbackRequestRef.current) return;
+    playbackRequestRef.current = true;
+    playbackBusyRef.current = true;
     setLoadingRec(id);
+
     try {
+      // Dispose the previous audio and its object URL before loading another.
+      if (audioRef.current) {
+        audioRef.current.onplay = null;
+        audioRef.current.onpause = null;
+        audioRef.current.onended = null;
+        audioRef.current.onerror = null;
+        audioRef.current.pause();
+        audioRef.current.removeAttribute("src");
+        audioRef.current.load();
+      }
+      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+      audioRef.current = null;
+      audioUrlRef.current = null;
+      audioCallIdRef.current = null;
+      setPlayingId(null);
+
       const res = await api.get(`/admin/calls/${id}/recording`, { responseType: "blob" });
+      if (!(res.data instanceof Blob) || res.data.size === 0) {
+        throw new Error("The recording response was empty.");
+      }
+
       const url = URL.createObjectURL(res.data);
-      if (audioRef.current) { audioRef.current.pause(); }
       const audio = new Audio(url);
+      audio.preload = "auto";
       audioRef.current = audio;
-      audio.onended = () => { setPlayingId(null); URL.revokeObjectURL(url); };
+      audioUrlRef.current = url;
+      audioCallIdRef.current = id;
+
+      audio.onplay = () => {
+        playbackBusyRef.current = true;
+        setPlayingId(id);
+      };
+      audio.onpause = () => {
+        if (audioRef.current !== audio) return;
+        playbackBusyRef.current = false;
+        setPlayingId(null);
+      };
+      audio.onended = () => {
+        if (audioRef.current !== audio) return;
+        playbackBusyRef.current = false;
+        setPlayingId(null);
+        audioRef.current = null;
+        audioCallIdRef.current = null;
+        audioUrlRef.current = null;
+        URL.revokeObjectURL(url);
+      };
+      audio.onerror = () => {
+        if (audioRef.current !== audio) return;
+        playbackBusyRef.current = false;
+        setPlayingId(null);
+        toast.error("The recording could not be decoded by the browser.");
+      };
+
       await audio.play();
       setPlayingId(id);
     } catch (err: any) {
-      toast.error(err?.response?.data?.error || "Couldn't stream the recording");
+      playbackBusyRef.current = false;
+      toast.error(err?.response?.data?.error || err?.message || "Couldn't stream the recording");
+      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+      audioRef.current = null;
+      audioUrlRef.current = null;
+      audioCallIdRef.current = null;
     } finally {
+      playbackRequestRef.current = false;
       setLoadingRec(null);
     }
   }
