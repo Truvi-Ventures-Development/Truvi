@@ -478,6 +478,35 @@ export function validatePropertyDetails(value: unknown): { ok: true; value: Reco
   return { ok: true, value: value as Record<string, unknown> };
 }
 
+/**
+ * Validate category-specific facts on the server. A unit cannot write project
+ * fields (or vice versa), unknown keys are rejected, and INTERNAL values can
+ * only be written by admins. The catalogue argument is the database-backed
+ * catalogue, so admin-created custom fields remain supported.
+ */
+export function validatePropertyDetailsForScope(
+  value: unknown,
+  categoryId: string | null | undefined,
+  subcategoryId: string | null | undefined,
+  scope: PropertyFieldScope,
+  catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG,
+  allowInternal = false,
+): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {
+  const base = validatePropertyDetails(value);
+  if (!base.ok) return base;
+  const allowed = new Set(allPropertyFields(categoryId, subcategoryId, catalog)
+    .filter((field) => field.scope === scope && (allowInternal || field.access !== "INTERNAL"))
+    .map((field) => field.key));
+  const invalidKeys = Object.keys(base.value).filter((key) => !allowed.has(key));
+  if (invalidKeys.length) {
+    return {
+      ok: false,
+      error: `Unsupported or restricted ${scope.toLowerCase()} property field(s): ${invalidKeys.slice(0, 8).join(", ")}.`,
+    };
+  }
+  return base;
+}
+
 export function allPropertyFields(categoryId?: string | null, subcategoryId?: string | null, catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG): PropertyFieldDefinition[] {
   const categoryFields = getSubcategory(categoryId, subcategoryId, catalog)?.fields ?? [];
   const all = [...catalog.sharedFields, ...categoryFields];
@@ -491,10 +520,11 @@ export function filterPropertyDetails(
   subcategoryId: string | null | undefined,
   viewerTier: PropertyAccessTier,
   catalog: PropertyCatalog = DEFAULT_PROPERTY_CATALOG,
+  scope: PropertyFieldScope = "PROJECT",
 ): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const allowed = new Set(allPropertyFields(categoryId, subcategoryId, catalog)
-    .filter((field) => accessRank[field.access] <= accessRank[viewerTier])
+    .filter((field) => field.scope === scope && accessRank[field.access] <= accessRank[viewerTier])
     .map((field) => field.key));
   return Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([key]) => allowed.has(key)));
 }
