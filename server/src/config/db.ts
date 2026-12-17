@@ -102,8 +102,8 @@ async function ensureSchema(db: Db): Promise<void> {
        "created_by_id" uuid REFERENCES "users"("id"),
        "created_at" timestamptz NOT NULL DEFAULT now(),
        "updated_at" timestamptz NOT NULL DEFAULT now()
-     )`
-    `CREATE INDEX IF NOT EXISTS "project_phases_project_idx" ON "project_phases" ("project_id", "created_at")`
+     )`,
+    `CREATE INDEX IF NOT EXISTS "project_phases_project_idx" ON "project_phases" ("project_id", "created_at")`,
     `CREATE TABLE IF NOT EXISTS "project_blocks" (
        "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
        "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
@@ -116,8 +116,8 @@ async function ensureSchema(db: Db): Promise<void> {
        "details" jsonb NOT NULL DEFAULT '{}'::jsonb,
        "created_by_id" uuid REFERENCES "users"("id"),
        "created_at" timestamptz NOT NULL DEFAULT now()
-     )`
-    `CREATE INDEX IF NOT EXISTS "project_blocks_project_phase_idx" ON "project_blocks" ("project_id", "phase_id")`
+     )`,
+    `CREATE INDEX IF NOT EXISTS "project_blocks_project_phase_idx" ON "project_blocks" ("project_id", "phase_id")`,
     `CREATE TABLE IF NOT EXISTS "project_components" (
        "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
        "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
@@ -133,20 +133,20 @@ async function ensureSchema(db: Db): Promise<void> {
        "details" jsonb NOT NULL DEFAULT '{}'::jsonb,
        "created_by_id" uuid REFERENCES "users"("id"),
        "created_at" timestamptz NOT NULL DEFAULT now()
-     )`
-    `CREATE INDEX IF NOT EXISTS "project_components_project_idx" ON "project_components" ("project_id", "phase_id")`
-    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "market_availability_status" text NOT NULL DEFAULT 'UNVERIFIED'`
-    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "transaction_type" text`
-    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "price_basis" text`
-    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "monthly_rent" double precision`
-    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "annual_lease_price" double precision`
-    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "security_deposit" double precision`
-    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "maintenance_charges" double precision`
-    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "booking_amount" double precision`
-    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "last_availability_confirmed_at" timestamptz`
-    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "phase_id" uuid`
-    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "block_id" uuid`
-    `CREATE INDEX IF NOT EXISTS "units_market_availability_idx" ON "units" ("market_availability_status", "last_availability_confirmed_at")`
+     )`,
+    `CREATE INDEX IF NOT EXISTS "project_components_project_idx" ON "project_components" ("project_id", "phase_id")`,
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "market_availability_status" text NOT NULL DEFAULT 'UNVERIFIED'`,
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "transaction_type" text`,
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "price_basis" text`,
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "monthly_rent" double precision`,
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "annual_lease_price" double precision`,
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "security_deposit" double precision`,
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "maintenance_charges" double precision`,
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "booking_amount" double precision`,
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "last_availability_confirmed_at" timestamptz`,
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "phase_id" uuid`,
+    `ALTER TABLE "units" ADD COLUMN IF NOT EXISTS "block_id" uuid`,
+    `CREATE INDEX IF NOT EXISTS "units_market_availability_idx" ON "units" ("market_availability_status", "last_availability_confirmed_at")`,
     `CREATE TABLE IF NOT EXISTS "inventory_availability_history" (
        "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
        "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
@@ -157,8 +157,8 @@ async function ensureSchema(db: Db): Promise<void> {
        "source" text NOT NULL DEFAULT 'ADMIN',
        "changed_by_id" uuid REFERENCES "users"("id"),
        "confirmed_at" timestamptz NOT NULL DEFAULT now()
-     )`
-    `CREATE INDEX IF NOT EXISTS "inventory_availability_history_unit_idx" ON "inventory_availability_history" ("unit_id", "confirmed_at")`
+     )`,
+    `CREATE INDEX IF NOT EXISTS "inventory_availability_history_unit_idx" ON "inventory_availability_history" ("unit_id", "confirmed_at")`,
     `CREATE TABLE IF NOT EXISTS "inventory_price_history" (
        "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
        "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
@@ -174,8 +174,8 @@ async function ensureSchema(db: Db): Promise<void> {
        "source" text NOT NULL DEFAULT 'ADMIN',
        "changed_by_id" uuid REFERENCES "users"("id"),
        "effective_at" timestamptz NOT NULL DEFAULT now()
-     )`
-    `CREATE INDEX IF NOT EXISTS "inventory_price_history_unit_idx" ON "inventory_price_history" ("unit_id", "effective_at")`
+     )`,
+    `CREATE INDEX IF NOT EXISTS "inventory_price_history_unit_idx" ON "inventory_price_history" ("unit_id", "effective_at")`,
     `CREATE TABLE IF NOT EXISTS "project_regulatory_approvals" (
        "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
        "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
@@ -193,8 +193,8 @@ async function ensureSchema(db: Db): Promise<void> {
        "verification_notes" text,
        "created_by_id" uuid REFERENCES "users"("id"),
        "created_at" timestamptz NOT NULL DEFAULT now()
-     )`
-    `CREATE INDEX IF NOT EXISTS "project_regulatory_approvals_project_idx" ON "project_regulatory_approvals" ("project_id", "approval_type")`
+     )`,
+    `CREATE INDEX IF NOT EXISTS "project_regulatory_approvals_project_idx" ON "project_regulatory_approvals" ("project_id", "approval_type")`,
     `CREATE TABLE IF NOT EXISTS "project_verification_history" (
        "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
        "project_id" uuid NOT NULL REFERENCES "projects"("id") ON DELETE CASCADE,
@@ -206,8 +206,8 @@ async function ensureSchema(db: Db): Promise<void> {
        "evidence_references" jsonb NOT NULL DEFAULT '[]'::jsonb,
        "reviewed_by_id" uuid REFERENCES "users"("id"),
        "reviewed_at" timestamptz NOT NULL DEFAULT now()
-     )`
-    `CREATE INDEX IF NOT EXISTS "project_verification_history_project_idx" ON "project_verification_history" ("project_id", "reviewed_at")`
+     )`,
+    `CREATE INDEX IF NOT EXISTS "project_verification_history_project_idx" ON "project_verification_history" ("project_id", "reviewed_at")`,
     `ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "email_verified" boolean NOT NULL DEFAULT true`,
     `ALTER TABLE "users" ADD COLUMN IF NOT EXISTS "phone_verified" boolean NOT NULL DEFAULT true`,
     // Admin can deactivate ("remove") an account without destroying its history.
