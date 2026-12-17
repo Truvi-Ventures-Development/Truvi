@@ -159,7 +159,7 @@ export async function savePropertyCatalog(db: Db, catalog: PropertyCatalog): Pro
       ...catalog.commercialAmenities.map((amenity, sortOrder) => ({ ...amenity, categoryId: "COMMERCIAL", sortOrder })),
       ...categoryAmenityRows,
       ...preservedCategoryAmenities.map((amenity) => ({
-        id: amenity._id,
+        id: amenity.amenityId,
         categoryId: amenity.categoryId!,
         label: amenity.label,
         group: amenity.group,
