@@ -12,6 +12,7 @@ type Engine = {
   description: string;
   capabilities: string[];
   status: EngineStatus;
+  readinessNote?: string;
   dataDomains: string[];
 };
 type Preview = { intent: string[]; engines: Array<Pick<Engine, "id" | "name" | "status" | "description">>; note: string };
