@@ -2,7 +2,7 @@ import { Router } from "express";
 import { authenticate, AuthedRequest, requireRole } from "../middleware/auth";
 import { describeEngineReadiness, detectEngineIds, INTELLIGENCE_ENGINES, buildEngineSystemContext } from "../services/intelligence/engineRegistry";
 import { getDb } from "../config/db";
-import { projects, units, projectRegulatoryApprovals } from "../db/schema";
+import { projects, units, projectRegulatoryApprovals, inventoryPriceHistory, inventoryAvailabilityHistory } from "../db/schema";
 import { count, eq } from "drizzle-orm";
 import { aiChatLimiter } from "../middleware/security";
 import { GoogleGenAI } from "@google/genai";
