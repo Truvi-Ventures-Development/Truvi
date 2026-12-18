@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ExternalLink, Map as MapIcon, Minus, Navigation, Plus, Satellite } from "lucide-react";
 import type { Project } from "@/types";
+import type { Coords } from "@/lib/geo";
 
 type MapProject = Pick<Project, "name" | "location" | "city" | "lat" | "lng">;
 
@@ -8,9 +9,11 @@ type MapProject = Pick<Project, "name" | "location" | "city" | "lat" | "lng">;
 export default function ProjectLocationMap({
   project,
   immersive = false,
+  originCoords = null,
 }: {
   project: MapProject;
   immersive?: boolean;
+  originCoords?: Coords | null;
 }) {
   const [mapType, setMapType] = useState<"roadmap" | "satellite">("roadmap");
   const [zoom, setZoom] = useState(14);
@@ -27,7 +30,9 @@ export default function ProjectLocationMap({
   });
   const embedUrl = `https://maps.google.com/maps?${embedParams.toString()}`;
   const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`;
-  const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(mapQuery)}`;
+  const directionsParams = new URLSearchParams({ api: "1", destination: mapQuery });
+  if (originCoords) directionsParams.set("origin", `${originCoords.lat},${originCoords.lng}`);
+  const directionsUrl = `https://www.google.com/maps/dir/?${directionsParams.toString()}`;
   const streetViewUrl = hasCoordinates
     ? `https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${encodeURIComponent(`${project.lat},${project.lng}`)}`
     : null;
