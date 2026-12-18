@@ -3,6 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import { authenticate, requireRole, AuthedRequest } from "../middleware/auth";
 import { aiChatLimiter, aiChatDailyLimiter } from "../middleware/security";
 import { retrieveContext } from "../services/askTruviService";
+import { buildEngineSystemContext, detectEngineIds, INTELLIGENCE_ENGINES } from "../services/intelligence/engineRegistry";
 
 const router = Router();
 
@@ -349,6 +350,8 @@ router.post("/", authenticate, aiChatLimiter, aiChatDailyLimiter, async (req: Au
 
   /* -------- Ask Truvi AI: grounded, source-attributed intelligence -------- */
   try {
+    const routedEngineIds = detectEngineIds(message.trim());
+    const routedEngineContext = buildEngineSystemContext(routedEngineIds);
     const context = await retrieveContext(message.trim());
 
     let dataBlock = `DETECTED INTENT: ${context.intent}\n`;
@@ -408,7 +411,7 @@ router.post("/", authenticate, aiChatLimiter, aiChatDailyLimiter, async (req: Au
         `User: ${message.trim()}`,
       ].join("\n\n"),
       config: {
-        systemInstruction: `${ASK_TRUVI_SYSTEM}\n\n${dataBlock}`,
+        systemInstruction: `${ASK_TRUVI_SYSTEM}\n\nSPECIALIST ENGINE ROUTING (capability catalogue):\n${routedEngineContext}\n\nFor engines marked PARTIAL or PLANNED, clearly state that capability is not fully connected and do not fabricate its output. Only use actual TRUVI DATA supplied below.\n\n${dataBlock}`,
         maxOutputTokens: 1600,
       },
     }));
@@ -450,6 +453,10 @@ router.post("/", authenticate, aiChatLimiter, aiChatDailyLimiter, async (req: Au
       followUps: Array.isArray(parsed.followUps) ? parsed.followUps.slice(0, 3) : [],
       comparison: parsed.comparison ?? null,
       intent: context.intent,
+      intelligence: {
+        engines: routedEngineIds,
+        statuses: INTELLIGENCE_ENGINES.filter((engine) => routedEngineIds.includes(engine.id)).map(({ id, name, status }) => ({ id, name, status })),
+      },
     });
   } catch (err: unknown) {
     logGeminiError("Ask Truvi AI", err);
