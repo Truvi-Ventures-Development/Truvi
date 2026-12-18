@@ -1901,6 +1901,8 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       requirement: buyerCrmLeads.requirement,
       formAnswers: buyerCrmLeads.formAnswers,
       contactConsent: buyerCrmLeads.contactConsent,
+      contactConsentAt: buyerCrmLeads.contactConsentAt,
+      consentBasis: buyerCrmLeads.consentBasis,
     })
       .from(buyerCrmLeads)
       .where(eq(buyerCrmLeads.phone, extracted.phone))
