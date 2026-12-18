@@ -1767,7 +1767,7 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
     failed: 0,
     configurationMissing: [] as string[],
   };
-  const callConfig = queueConsentedLeads ? getCallAutomationConfigStatus() : null;
+  const callConfig = getCallAutomationConfigStatus();
   if (callConfig && !callConfig.configured) callQueue.configurationMissing = callConfig.missing;
 
   async function queueImportedLeadCall(leadId: string, hasConsent: boolean) {
@@ -1811,6 +1811,7 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
     else if (result === "AUTO_CALL_DISABLED") callQueue.skippedAutomaticCallsDisabled += 1;
     else if (result === "HISTORICAL_IMPORT") callQueue.skippedHistoricalAutomatic += 1;
     else if (result === "RECENT_CALL_EXISTS" || result === "ALREADY_QUEUED") callQueue.skippedAlreadyCalledOrQueued += 1;
+    else if (result === "CALLING_PROVIDER_NOT_CONFIGURED") callQueue.skippedConfiguration += 1;
     else if (result === "NO_CONSENT" || result === "CONSENT_NOT_RECORDED") callQueue.skippedNoConsent += 1;
     else callQueue.failed += 1;
   }
