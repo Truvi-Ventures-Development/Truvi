@@ -2,13 +2,15 @@ import { Router } from "express";
 import { authenticate, AuthedRequest, requireRole } from "../middleware/auth";
 import { describeEngineReadiness, detectEngineIds, INTELLIGENCE_ENGINES, buildEngineSystemContext } from "../services/intelligence/engineRegistry";
 import { getDb } from "../config/db";
-import { projects, units, projectRegulatoryApprovals, inventoryPriceHistory, inventoryAvailabilityHistory } from "../db/schema";
+import { projects, units, projectRegulatoryApprovals } from "../db/schema";
 import { count, eq } from "drizzle-orm";
 import { aiChatLimiter } from "../middleware/security";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { getGeminiKey } from "../services/geminiKey";
 import { retrieveContext } from "../services/askTruviService";
+import { DATA_CATEGORIES, CATEGORY_TABLES, verificationResults, fraudFlags } from "../db/verificationSchema";
+import { inventoryPriceHistory, inventoryAvailabilityHistory } from "../db/schema";
 
 const router = Router();
 
@@ -25,6 +27,13 @@ router.get("/engines", authenticate, requireRole("ADMIN", "DEVELOPER", "CP", "BU
   const [priceHistoryCount] = await getDb().select({ value: count() }).from(inventoryPriceHistory);
   const [availabilityHistoryCount] = await getDb().select({ value: count() }).from(inventoryAvailabilityHistory);
   const [verifiedCount] = await getDb().select({ value: count() }).from(projects).where(eq(projects.isVerified, true));
+  const categoryCounts = await Promise.all(DATA_CATEGORIES.map(async (category) => {
+    const table = CATEGORY_TABLES[category];
+    const [row] = await getDb().select({ value: count() }).from(table);
+    return [category, Number(row?.value ?? 0)] as const;
+  }));
+  const [verificationCount] = await getDb().select({ value: count() }).from(verificationResults);
+  const [fraudFlagCount] = await getDb().select({ value: count() }).from(fraudFlags);
   const summary = {
     properties: Number(projectCount?.value ?? 0),
     inventoryUnits: Number(unitCount?.value ?? 0),
@@ -32,6 +41,9 @@ router.get("/engines", authenticate, requireRole("ADMIN", "DEVELOPER", "CP", "BU
     verifiedProjects: Number(verifiedCount?.value ?? 0),
     priceHistoryRecords: Number(priceHistoryCount?.value ?? 0),
     availabilityHistoryRecords: Number(availabilityHistoryCount?.value ?? 0),
+    verificationRuns: Number(verificationCount?.value ?? 0),
+    fraudFlags: Number(fraudFlagCount?.value ?? 0),
+    categoryRecords: Object.fromEntries(categoryCounts),
   };
   const engines = describeEngineReadiness(summary);
   res.json({
