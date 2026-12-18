@@ -1065,13 +1065,14 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
       );
       if (aiCalls?.requested) {
         toast.success(`AI calling queue: ${aiCalls.queued} queued; ${aiCalls.skippedConsent} skipped without recorded consent.`);
-        if (aiCalls.skippedConfiguration > 0) {
-          toast.error(`AI calling is not configured. Missing: ${(aiCalls.configurationMissing ?? []).join(", ") || "server calling configuration"}.`);
-        }
-        if (aiCalls.skippedBatchLimit > 0) {
-          toast.error(`${aiCalls.skippedBatchLimit} consented lead(s) were not queued because one CSV batch is limited to 100 calls.`);
-        }
-      } else if (aiCalls && (aiCalls.skippedAutomaticCallsDisabled || aiCalls.skippedHistoricalAutomatic)) {
+      }
+      if (aiCalls?.skippedConfiguration > 0) {
+        toast.error(`AI calling is not configured. Missing: ${(aiCalls.configurationMissing ?? []).join(", ") || "server calling configuration"}.`);
+      }
+      if (aiCalls?.skippedBatchLimit > 0) {
+        toast.error(`${aiCalls.skippedBatchLimit} consented lead(s) were not queued because one CSV batch is limited to 100 calls.`);
+      }
+      if (!aiCalls?.requested && aiCalls && (aiCalls.skippedAutomaticCallsDisabled || aiCalls.skippedHistoricalAutomatic)) {
         toast.error(
           `No automatic calls queued: ${aiCalls.skippedAutomaticCallsDisabled} skipped because automatic calling is paused; ${aiCalls.skippedHistoricalAutomatic} are historical leads. Select leads and use the bulk Queue AI calls action for a reviewed batch.`
         );
