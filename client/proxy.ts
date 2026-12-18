@@ -98,7 +98,7 @@ function pageContentSecurityPolicy(requestUrl: string): string {
     "img-src " + imageSources.join(" "),
     "font-src 'self' data:",
     "connect-src " + connectSources.join(" "),
-    "frame-src 'self' https://checkout.razorpay.com https://api.razorpay.com https://accounts.google.com/gsi/",
+    "frame-src 'self' https://checkout.razorpay.com https://api.razorpay.com https://accounts.google.com/gsi/ https://maps.google.com https://www.google.com",
     "media-src " + mediaSources.join(" "),
     "worker-src 'self' blob:",
     "upgrade-insecure-requests",
