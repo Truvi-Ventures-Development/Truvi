@@ -60,6 +60,9 @@ export default function ThreeDViewPage() {
   const [hoverInfo, setHoverInfo] = useState<PlotHoverInfo | null>(null);
   const [view2D, setView2D] = useState(false);
   const isPrime = /prime estate/i.test(project?.name ?? "");
+  // Older seeded projects store a legacy Google Maps iframe URL as a 3D model.
+  // Use the first-party Maps JavaScript view instead of reopening that blocked embed.
+  const hasLegacyGoogleMapsEmbed = /^https?:\/\/(?:www\.)?maps\.google\.com\/maps/i.test(project?.threeDModelUrl ?? "");
 
   // First-person walking needs a mouse + keyboard; hide it on touch devices.
   const canWalk = typeof window !== "undefined" && !("ontouchstart" in window);
@@ -177,7 +180,7 @@ export default function ThreeDViewPage() {
               </span>
             </button>
           )}
-          {project?.threeDModelUrl && (
+          {project?.threeDModelUrl && !hasLegacyGoogleMapsEmbed && (
             <button
               onClick={() => setMode((m) => (m === "embed" ? "scene" : "embed"))}
               className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-2.5 py-2 text-xs font-medium text-white transition hover:bg-white/10 sm:px-4"
@@ -213,7 +216,7 @@ export default function ThreeDViewPage() {
           </CenterNote>
         ) : mode === "map" ? (
           <ProjectLocationMap project={project} immersive />
-        ) : mode === "embed" && project.threeDModelUrl ? (
+        ) : mode === "embed" && project.threeDModelUrl && !hasLegacyGoogleMapsEmbed ? (
           <iframe
             src={project.threeDModelUrl}
             title={`Satellite view of ${project.name}`}
