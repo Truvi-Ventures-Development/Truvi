@@ -1,0 +1,81 @@
+/**
+ * TRUVI Intelligence Engine Registry
+ *
+ * Describes the 20 specialist capabilities exposed through the unified AI
+ * advisor. A capability is only advertised as operational when its backing
+ * data/tool is connected; this registry intentionally distinguishes
+ * "available", "partial", and "planned" to prevent misleading claims.
+ */
+export type IntelligenceStatus = "AVAILABLE" | "PARTIAL" | "PLANNED";
+
+export type IntelligenceEngine = {
+  id: string;
+  name: string;
+  description: string;
+  capabilities: string[];
+  status: IntelligenceStatus;
+  dataDomains: string[];
+};
+
+export const INTELLIGENCE_ENGINES: IntelligenceEngine[] = [
+  { id: "property", name: "Property Intelligence", description: "Digital property history, project structure, inventory, availability, verification and price changes.", capabilities: ["property_profile", "project_history", "inventory_history", "verification_timeline"], status: "PARTIAL", dataDomains: ["projects", "units", "project_verification_history", "inventory_price_history", "inventory_availability_history"] },
+  { id: "buyer", name: "Buyer Intelligence", description: "Buyer budgets, preferences, intent and consent-based purchase readiness signals.", capabilities: ["buyer_preferences", "requirement_match", "lead_intent"], status: "PARTIAL", dataDomains: ["buyers", "requirements", "leads"] },
+  { id: "developer", name: "Developer Intelligence", description: "Developer profile, delivery history, project progress and recorded platform performance.", capabilities: ["developer_profile", "portfolio", "delivery_signals"], status: "PARTIAL", dataDomains: ["users", "projects", "project_phases"] },
+  { id: "location", name: "Location Intelligence", description: "Locality profile, connectivity, amenities and sourced development context.", capabilities: ["project_locality", "location_context"], status: "PARTIAL", dataDomains: ["projects", "approved_external_sources"] },
+  { id: "search", name: "Search Intelligence", description: "Aggregated search demand and emerging buyer preferences, subject to privacy thresholds.", capabilities: ["search_trends", "popular_filters"], status: "PLANNED", dataDomains: ["privacy_safe_search_aggregates"] },
+  { id: "price", name: "Price Intelligence", description: "Comparable asking-price ranges and dated price history; estimates are not registered transaction values.", capabilities: ["price_history", "asking_price_comparables"], status: "PARTIAL", dataDomains: ["units", "inventory_price_history"] },
+  { id: "investment", name: "Investment Intelligence", description: "Rental yield, ownership costs and clearly labelled scenario analysis.", capabilities: ["rental_yield", "investment_scenarios"], status: "PARTIAL", dataDomains: ["units", "user_assumptions"] },
+  { id: "legal", name: "Legal Intelligence", description: "Document extraction, checklist gaps and review flags; not a title opinion or legal certification.", capabilities: ["document_checklist", "approval_status", "review_flags"], status: "PARTIAL", dataDomains: ["legal_documents", "project_regulatory_approvals"] },
+  { id: "fraud", name: "Fraud Intelligence", description: "Duplicate and inconsistent record signals for human review; no automated accusation.", capabilities: ["duplicate_signals", "record_mismatch"], status: "PARTIAL", dataDomains: ["projects", "units", "verification_history"] },
+  { id: "market", name: "Market Intelligence", description: "Supply, availability and market movement from observed platform data.", capabilities: ["inventory_supply", "availability_changes"], status: "PARTIAL", dataDomains: ["projects", "units", "inventory_availability_history"] },
+  { id: "predictive", name: "Predictive Intelligence", description: "Forecasting demand and pricing only after sufficient historical data and validation.", capabilities: ["demand_forecast", "price_scenarios"], status: "PLANNED", dataDomains: ["time_series", "validated_market_dataset"] },
+  { id: "construction", name: "Construction Intelligence", description: "Milestone progress, evidence-backed updates and delay monitoring.", capabilities: ["phase_milestones", "progress_evidence"], status: "PARTIAL", dataDomains: ["project_phases", "project_verification_history"] },
+  { id: "channel-partner", name: "Channel Partner Intelligence", description: "Channel partner performance, conversions and commission history.", capabilities: ["partner_performance", "commission_analytics"], status: "PARTIAL", dataDomains: ["leads", "commissions", "users"] },
+  { id: "transaction", name: "Transaction Intelligence", description: "Recorded platform bookings, offers and transaction events, distinct from registered sale deeds.", capabilities: ["booking_history", "offer_analytics"], status: "PARTIAL", dataDomains: ["offers", "leads", "units"] },
+  { id: "financial", name: "Financial Intelligence", description: "Affordability, EMI and acquisition-cost calculations with explicit assumptions.", capabilities: ["emi", "affordability", "acquisition_costs"], status: "PARTIAL", dataDomains: ["loan_checks", "user_assumptions"] },
+  { id: "infrastructure", name: "Infrastructure Intelligence", description: "Sourced infrastructure proposals and status, with official source and date.", capabilities: ["infrastructure_records"], status: "PLANNED", dataDomains: ["official_government_sources"] },
+  { id: "sales", name: "Sales Intelligence", description: "Lead prioritisation, sales assistance and consent-aware call/follow-up workflows.", capabilities: ["lead_scoring", "sales_copilot", "call_workflows"], status: "PARTIAL", dataDomains: ["leads", "calls", "requirements"] },
+  { id: "feasibility", name: "Feasibility Intelligence", description: "Development scenarios based on land, market, constraints and explicit assumptions.", capabilities: ["product_mix_scenarios", "site_feasibility"], status: "PLANNED", dataDomains: ["land_records", "market_dataset", "planning_constraints"] },
+  { id: "news", name: "News Intelligence", description: "Real-estate news and policy updates with publication date, event date and source.", capabilities: ["news_digest", "policy_impact"], status: "PLANNED", dataDomains: ["licensed_news_sources", "official_policy_sources"] },
+  { id: "advisor", name: "TRUVI AI Advisor", description: "Conversational interface that orchestrates connected intelligence engines and cites evidence.", capabilities: ["conversation", "intent_routing", "evidence_synthesis"], status: "AVAILABLE", dataDomains: ["ask_truvi_retrieval", "connected_engines"] },
+];
+
+export function getEngine(id: string): IntelligenceEngine | undefined {
+  return INTELLIGENCE_ENGINES.find((engine) => engine.id === id);
+}
+
+export function detectEngineIds(message: string): string[] {
+  const value = message.toLowerCase();
+  const rules: Array<[string, RegExp]> = [
+    ["property", /property|project|plot|villa|flat|inventory|history|listing/],
+    ["buyer", /buyer|budget|preference|purchase intent|requirement/],
+    ["developer", /developer|builder|delivery|completion|credibility/],
+    ["location", /location|locality|connectivity|nearby|amenities|neighbourhood|neighborhood/],
+    ["search", /search trend|popular search|demand trend/],
+    ["price", /price|valuation|fair value|rate|per sqft|per sq ft|comparable/],
+    ["investment", /investment|rental yield|appreciation|return|roi/],
+    ["legal", /legal|rera|approval|document|title|registry|registration/],
+    ["fraud", /fraud|duplicate|suspicious|mismatch|fake listing/],
+    ["market", /market|supply|demand|absorption|inventory velocity/],
+    ["predictive", /forecast|predict|future price|future demand/],
+    ["construction", /construction|progress|delay|milestone|completion status/],
+    ["channel-partner", /channel partner|broker|commission|agent performance/],
+    ["transaction", /transaction|booking|deal history|sale deed/],
+    ["financial", /emi|afford|loan|stamp duty|acquisition cost|down payment/],
+    ["infrastructure", /infrastructure|metro|highway|ring road|government project/],
+    ["sales", /lead|calling|follow.?up|sales|conversion/],
+    ["feasibility", /feasib|what to build|where to build|land development/],
+    ["news", /news|policy|regulation update|real estate update/],
+  ];
+  const matched = rules.filter(([, pattern]) => pattern.test(value)).map(([id]) => id);
+  return [...new Set(matched.length ? matched : ["advisor"])];
+}
+
+export function buildEngineSystemContext(ids: string[]): string {
+  const engines = ids.map(getEngine).filter((engine): engine is IntelligenceEngine => Boolean(engine));
+  return engines.map((engine) =>
+    `ENGINE ${engine.id} — ${engine.name} [${engine.status}]: ${engine.description}
+Capabilities: ${engine.capabilities.join(", ")}.
+Data domains: ${engine.dataDomains.join(", ")}.`
+  ).join("\n\n");
+}
