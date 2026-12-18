@@ -1267,6 +1267,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
               <HelpCircle size={13} /> Fix Meta Sync & Setup Guide
             </button>
           )}
+          {isAdmin && (
           <button
             type="button"
             onClick={() => {
@@ -1277,6 +1278,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
           >
             <FileSpreadsheet size={13} /> CSV Import History
           </button>
+          )}
           <button
             type="button"
             onClick={() => setShowCsvImport(true)}
