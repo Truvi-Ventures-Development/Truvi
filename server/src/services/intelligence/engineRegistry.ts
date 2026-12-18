@@ -109,20 +109,23 @@ export function describeEngineReadiness(summary: EngineDataSummary) {
         ? `${summary.priceHistoryRecords} dated price-history events are available; comparable sale transactions are not implied.`
         : "Price history is not populated yet.";
     } else if (engine.id === "legal") {
-      status = summary.legalApprovals > 0 ? "PARTIAL" : "PLANNED";
-      readinessNote = summary.legalApprovals > 0
-        ? `${summary.legalApprovals} approval records exist; approval metadata is not a legal opinion.`
-        : "No approval records are currently available.";
+      const legalEvidence = Number(summary.categoryRecords.government_legal ?? 0) + summary.legalApprovals;
+      status = legalEvidence > 0 ? "PARTIAL" : "PLANNED";
+      readinessNote = legalEvidence > 0
+        ? `${legalEvidence} government/legal and approval evidence records exist; approval metadata is not a legal opinion.`
+        : "No government/legal or approval evidence records are currently available.";
     } else if (engine.id === "construction") {
-      status = summary.verifiedProjects > 0 ? "PARTIAL" : "PLANNED";
-      readinessNote = summary.verifiedProjects > 0
-        ? `${summary.verifiedProjects} projects have a recorded verified status; evidence-backed construction milestones remain project-specific.`
-        : "Verified construction evidence is not yet populated.";
+      const progressEvidence = Number(summary.categoryRecords.infrastructure ?? 0);
+      status = progressEvidence > 0 ? "PARTIAL" : "PLANNED";
+      readinessNote = progressEvidence > 0
+        ? `${progressEvidence} infrastructure/progress evidence rows exist; construction milestone completion still requires project-specific dated evidence.`
+        : "Evidence-backed construction progress is not yet populated.";
     } else if (engine.id === "market") {
-      status = summary.properties > 0 && summary.inventoryUnits > 0 ? "PARTIAL" : "PLANNED";
-      readinessNote = summary.inventoryUnits > 0
-        ? `Market views can summarise ${summary.inventoryUnits} Truvi inventory units; this is platform supply, not the whole locality market.`
-        : "Inventory coverage is not yet available.";
+      const marketEvidence = Number(summary.categoryRecords.market_intelligence ?? 0);
+      status = summary.inventoryUnits > 0 || marketEvidence > 0 ? "PARTIAL" : "PLANNED";
+      readinessNote = summary.inventoryUnits > 0 || marketEvidence > 0
+        ? `Market view has ${summary.inventoryUnits} Truvi inventory units and ${marketEvidence} market-evidence rows; this is not the whole locality market.`
+        : "Inventory and market-evidence coverage are not yet available.";
     }
     return { ...engine, status, readinessNote };
   });
