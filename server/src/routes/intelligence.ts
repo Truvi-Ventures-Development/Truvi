@@ -2,7 +2,7 @@ import { Router } from "express";
 import { authenticate, AuthedRequest, requireRole } from "../middleware/auth";
 import { describeEngineReadiness, detectEngineIds } from "../services/intelligence/engineRegistry";
 import { getDb } from "../config/db";
-import { projects, units, projectRegulatoryApprovals, projectPriceHistory } from "../db/schema";
+import { projects, units, projectRegulatoryApprovals, inventoryPriceHistory, inventoryAvailabilityHistory } from "../db/schema";
 import { count, eq } from "drizzle-orm";
 
 const router = Router();
@@ -17,7 +17,8 @@ router.get("/engines", authenticate, requireRole("ADMIN", "DEVELOPER", "CP", "BU
   const [projectCount] = await getDb().select({ value: count() }).from(projects);
   const [unitCount] = await getDb().select({ value: count() }).from(units);
   const [approvalCount] = await getDb().select({ value: count() }).from(projectRegulatoryApprovals);
-  const [priceHistoryCount] = await getDb().select({ value: count() }).from(projectPriceHistory);
+  const [priceHistoryCount] = await getDb().select({ value: count() }).from(inventoryPriceHistory);
+  const [availabilityHistoryCount] = await getDb().select({ value: count() }).from(inventoryAvailabilityHistory);
   const [verifiedCount] = await getDb().select({ value: count() }).from(projects).where(eq(projects.isVerified, true));
   const summary = {
     properties: Number(projectCount?.value ?? 0),
@@ -25,7 +26,7 @@ router.get("/engines", authenticate, requireRole("ADMIN", "DEVELOPER", "CP", "BU
     legalApprovals: Number(approvalCount?.value ?? 0),
     verifiedProjects: Number(verifiedCount?.value ?? 0),
     priceHistoryRecords: Number(priceHistoryCount?.value ?? 0),
-    availabilityHistoryRecords: 0,
+    availabilityHistoryRecords: Number(availabilityHistoryCount?.value ?? 0),
   };
   const engines = describeEngineReadiness(summary);
   res.json({
