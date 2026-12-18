@@ -79,3 +79,49 @@ Capabilities: ${engine.capabilities.join(", ")}.
 Data domains: ${engine.dataDomains.join(", ")}.`
   ).join("\n\n");
 }
+
+export type EngineDataSummary = {
+  properties: number;
+  inventoryUnits: number;
+  legalApprovals: number;
+  verifiedProjects: number;
+  priceHistoryRecords: number;
+  availabilityHistoryRecords: number;
+};
+
+export function describeEngineReadiness(summary: EngineDataSummary) {
+  return INTELLIGENCE_ENGINES.map((engine) => {
+    let status = engine.status;
+    let readinessNote = "Capability is not yet connected to a validated production data source.";
+    if (engine.id === "advisor") {
+      status = "AVAILABLE";
+      readinessNote = "Conversational advisor is connected to the existing Ask Truvi retrieval workflow.";
+    } else if (engine.id === "property") {
+      status = summary.properties > 0 ? "PARTIAL" : "PLANNED";
+      readinessNote = summary.properties > 0
+        ? `Connected records include ${summary.properties} projects and ${summary.inventoryUnits} inventory units. Historical coverage depends on recorded events.`
+        : "No project records are available yet.";
+    } else if (engine.id === "price") {
+      status = summary.priceHistoryRecords > 0 ? "PARTIAL" : "PLANNED";
+      readinessNote = summary.priceHistoryRecords > 0
+        ? `${summary.priceHistoryRecords} dated price-history events are available; comparable sale transactions are not implied.`
+        : "Price history is not populated yet.";
+    } else if (engine.id === "legal") {
+      status = summary.legalApprovals > 0 ? "PARTIAL" : "PLANNED";
+      readinessNote = summary.legalApprovals > 0
+        ? `${summary.legalApprovals} approval records exist; approval metadata is not a legal opinion.`
+        : "No approval records are currently available.";
+    } else if (engine.id === "construction") {
+      status = summary.verifiedProjects > 0 ? "PARTIAL" : "PLANNED";
+      readinessNote = summary.verifiedProjects > 0
+        ? `${summary.verifiedProjects} projects have a recorded verified status; evidence-backed construction milestones remain project-specific.`
+        : "Verified construction evidence is not yet populated.";
+    } else if (engine.id === "market") {
+      status = summary.properties > 0 && summary.inventoryUnits > 0 ? "PARTIAL" : "PLANNED";
+      readinessNote = summary.inventoryUnits > 0
+        ? `Market views can summarise ${summary.inventoryUnits} Truvi inventory units; this is platform supply, not the whole locality market.`
+        : "Inventory coverage is not yet available.";
+    }
+    return { ...engine, status, readinessNote };
+  });
+}
