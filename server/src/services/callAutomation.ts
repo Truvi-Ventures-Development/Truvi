@@ -137,11 +137,22 @@ export async function updateCallAutomationSettings(input: {
   return updated;
 }
 
-/** Called after a new CRM lead is saved. The setting is OFF by default. */
-export async function enqueueAutonomousLeadCall(leadId: string, leadHasConsent: boolean): Promise<void> {
-  if (!leadHasConsent) return;
+export type AutonomousLeadCallQueueResult =
+  | "NO_CONSENT"
+  | "AUTO_CALL_DISABLED"
+  | "LEAD_NOT_FOUND"
+  | "CONSENT_NOT_RECORDED"
+  | "HISTORICAL_IMPORT"
+  | "RECENT_CALL_EXISTS"
+  | "ALREADY_QUEUED"
+  | "CALLING_PROVIDER_NOT_CONFIGURED"
+  | "QUEUED";
+
+/** Called after a genuinely new CRM lead is saved. Automatic calling is opt-in and OFF by default. */
+export async function enqueueAutonomousLeadCall(leadId: string, leadHasConsent: boolean): Promise<AutonomousLeadCallQueueResult> {
+  if (!leadHasConsent) return "NO_CONSENT";
   const settings = await getCallAutomationSettings();
-  if (!settings.autoCallNewLeads) return;
+  if (!settings.autoCallNewLeads) return "AUTO_CALL_DISABLED";
   const db = getDb();
   const [lead] = await db.select({
     contactConsent: buyerCrmLeads.contactConsent,
@@ -149,15 +160,17 @@ export async function enqueueAutonomousLeadCall(leadId: string, leadHasConsent: 
     consentBasis: buyerCrmLeads.consentBasis,
     createdAt: buyerCrmLeads.createdAt,
   }).from(buyerCrmLeads).where(eq(buyerCrmLeads._id, leadId)).limit(1);
-  if (!lead?.contactConsent || !lead.contactConsentAt || !lead.consentBasis?.trim()) return;
-  // Bulk backfills/imports may contain historical opt-ins. Only auto-call
-  // recently submitted leads; admins can explicitly queue older leads later.
-  if (lead.createdAt.getTime() < Date.now() - 24 * 60 * 60_000) return;
+  if (!lead) return "LEAD_NOT_FOUND";
+  if (!lead.contactConsent || !lead.contactConsentAt || !lead.consentBasis?.trim()) return "CONSENT_NOT_RECORDED";
+  if (!getCallAutomationConfigStatus().configured) return "CALLING_PROVIDER_NOT_CONFIGURED";
+  // Historical backfills never trigger calls automatically. The admin can
+  // explicitly queue these through the CSV import option or bulk lead actions.
+  if (lead.createdAt.getTime() < Date.now() - 24 * 60 * 60_000) return "HISTORICAL_IMPORT";
   const [recentCall] = await db.select({ _id: calls._id }).from(calls)
     .where(and(eq(calls.buyerCrmLeadId, leadId), gte(calls.createdAt, new Date(Date.now() - 2 * 60 * 60_000))))
     .orderBy(desc(calls.createdAt)).limit(1);
-  if (recentCall) return;
-  await db.insert(automationJobs).values({
+  if (recentCall) return "RECENT_CALL_EXISTS";
+  const [job] = await db.insert(automationJobs).values({
     leadId,
     jobType: "AI_CALL",
     status: "PENDING",
@@ -165,11 +178,16 @@ export async function enqueueAutonomousLeadCall(leadId: string, leadHasConsent: 
     runAt: nextAllowedCallAt(new Date(), 30_000, settings.workingStart, settings.workingEnd),
     maxAttempts: 2,
     payload: { trigger: "new_lead", manual: false },
-  }).onConflictDoNothing({ target: automationJobs.dedupeKey });
+  }).onConflictDoNothing({ target: automationJobs.dedupeKey }).returning({ _id: automationJobs._id });
+  return job ? "QUEUED" : "ALREADY_QUEUED";
 }
 
-/** Explicit operator action for one consented lead; still obeys calling hours. */
-export async function enqueueManualAiCall(lead: IBuyerCrmLead, actorUserId: string): Promise<IAutomationJob> {
+/** Explicit operator action for one consented lead; can be staggered for safe bulk queues. */
+export async function enqueueManualAiCall(
+  lead: IBuyerCrmLead,
+  actorUserId: string,
+  options: { delayMs?: number; trigger?: string } = {},
+): Promise<IAutomationJob> {
   if (!lead.contactConsent || !lead.contactConsentAt || !lead.consentBasis?.trim()) {
     throw new Error("A recorded contact permission is required before queuing this AI call.");
   }
@@ -187,14 +205,17 @@ export async function enqueueManualAiCall(lead: IBuyerCrmLead, actorUserId: stri
     .where(and(eq(automationJobs.leadId, lead._id), eq(automationJobs.jobType, "AI_CALL"), inArray(automationJobs.status, ["PENDING", "RUNNING"])))
     .limit(1);
   if (existingJob) throw new Error("This lead already has an AI call waiting in the queue.");
+  const delayMs = Math.min(Math.max(0, options.delayMs ?? 0), 24 * 60 * 60_000);
+  const firstAllowed = nextAllowedCallAt(new Date(), 0, settings.workingStart, settings.workingEnd);
+  const runAt = nextAllowedCallAt(new Date(firstAllowed.getTime() + delayMs), 0, settings.workingStart, settings.workingEnd);
   const [job] = await db.insert(automationJobs).values({
     leadId: lead._id,
     jobType: "AI_CALL",
     status: "PENDING",
     dedupeKey: `manual-ai-call:${lead._id}:${cryptoRandomId()}`,
-    runAt: nextAllowedCallAt(new Date(), 0, settings.workingStart, settings.workingEnd),
+    runAt,
     maxAttempts: 1,
-    payload: { trigger: "admin_requested", manual: true, actorUserId },
+    payload: { trigger: options.trigger ?? "admin_requested", manual: true, actorUserId },
   }).returning();
   return job;
 }

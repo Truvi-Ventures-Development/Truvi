@@ -25,7 +25,7 @@ import { isValidId } from "../lib/ids";
 import { logAudit } from "../services/audit";
 import { createNotifications } from "../services/notificationService";
 import { getTelephonyProvider } from "../services/telephony";
-import { cancelPendingLeadCalls, enqueueAutonomousLeadCall } from "../services/callAutomation";
+import { cancelPendingLeadCalls, enqueueAutonomousLeadCall, enqueueManualAiCall, getCallAutomationConfigStatus } from "../services/callAutomation";
 import { emitBuyerCrmProjectLeadCountUpdate } from "../sockets";
 
 const router = Router();
@@ -1753,6 +1753,69 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
   let skipped = 0;
   let attributed = 0;
   let unassigned = 0;
+  const queueConsentedLeads = req.body.queueConsentedLeads === "true";
+  const callQueue = {
+    requested: queueConsentedLeads,
+    queued: 0,
+    skippedNoConsent: 0,
+    skippedAutomaticCallsDisabled: 0,
+    skippedHistoricalAutomatic: 0,
+    skippedAlreadyCalledOrQueued: 0,
+    skippedInvalidOrClosed: 0,
+    skippedBatchLimit: 0,
+    skippedConfiguration: 0,
+    failed: 0,
+    configurationMissing: [] as string[],
+  };
+  const callConfig = getCallAutomationConfigStatus();
+  if (callConfig && !callConfig.configured) callQueue.configurationMissing = callConfig.missing;
+
+  async function queueImportedLeadCall(leadId: string, hasConsent: boolean) {
+    if (!hasConsent) {
+      callQueue.skippedNoConsent += 1;
+      return;
+    }
+    if (queueConsentedLeads) {
+      if (!callConfig?.configured) {
+        callQueue.skippedConfiguration += 1;
+        return;
+      }
+      if (callQueue.queued >= 100) {
+        callQueue.skippedBatchLimit += 1;
+        return;
+      }
+      const [lead] = await db.select().from(buyerCrmLeads).where(eq(buyerCrmLeads._id, leadId)).limit(1);
+      if (!lead) {
+        callQueue.failed += 1;
+        return;
+      }
+      try {
+        await enqueueManualAiCall(lead, req.user!.userId, {
+          delayMs: callQueue.queued * 90_000,
+          trigger: "csv_import_explicit_admin_queue",
+        });
+        callQueue.queued += 1;
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : "";
+        if (/contact permission/i.test(reason)) callQueue.skippedNoConsent += 1;
+        else if (/last two hours|already has an AI call waiting/i.test(reason)) callQueue.skippedAlreadyCalledOrQueued += 1;
+        else if (/valid Indian mobile|closed/i.test(reason)) callQueue.skippedInvalidOrClosed += 1;
+        else if (/not configured/i.test(reason)) callQueue.skippedConfiguration += 1;
+        else callQueue.failed += 1;
+      }
+      return;
+    }
+
+    const result = await enqueueAutonomousLeadCall(leadId, true);
+    if (result === "QUEUED") callQueue.queued += 1;
+    else if (result === "AUTO_CALL_DISABLED") callQueue.skippedAutomaticCallsDisabled += 1;
+    else if (result === "HISTORICAL_IMPORT") callQueue.skippedHistoricalAutomatic += 1;
+    else if (result === "RECENT_CALL_EXISTS" || result === "ALREADY_QUEUED") callQueue.skippedAlreadyCalledOrQueued += 1;
+    else if (result === "CALLING_PROVIDER_NOT_CONFIGURED") callQueue.skippedConfiguration += 1;
+    else if (result === "NO_CONSENT" || result === "CONSENT_NOT_RECORDED") callQueue.skippedNoConsent += 1;
+    else callQueue.failed += 1;
+  }
+
   const affectedProjectIds = new Set<string>();
 
   const [mappings, approvedProjects] = await Promise.all([
@@ -1812,13 +1875,14 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
     const leadIdKey = keys.find((k) => /^id$|lead_?id/i.test(k));
     const providerLeadId = leadIdKey ? String(row[leadIdKey] || "").trim() : null;
 
-    const createdTimeKey = keys.find((k) => /created_?time|date/i.test(k));
+    const createdTimeKey = keys.find((k) => /^(?:created[\s_-]*(?:time|at)|date[\s_-]*created|lead[\s_-]*date)$/i.test(k.trim()));
     const rawTime = createdTimeKey ? row[createdTimeKey] : null;
     const rawCreatedAt = rawTime ? new Date(String(rawTime)) : new Date();
     const createdAt = isNaN(rawCreatedAt.getTime()) ? new Date() : rawCreatedAt;
     const consentField = ["contact_consent", "consent_to_contact", "marketing_consent", "agree_to_contact", "consent"]
       .map((field) => fields.get(field)).find(Boolean);
     const consentGranted = Boolean(consentField && /^(?:yes\b|true\b|1$|i\s+agree\b|agree(?:d)?\b|opt[\s-]?in\b)/i.test(consentField.trim()));
+    const consentDenied = Boolean(consentField && /^(?:no\b|false\b|0$|stop\b|unsubscribe\b|do not contact\b|not agreed\b)/i.test(consentField.trim()));
 
     const [existing] = await db.select({
       _id: buyerCrmLeads._id,
@@ -1836,6 +1900,9 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       purchaseTimeline: buyerCrmLeads.purchaseTimeline,
       requirement: buyerCrmLeads.requirement,
       formAnswers: buyerCrmLeads.formAnswers,
+      contactConsent: buyerCrmLeads.contactConsent,
+      contactConsentAt: buyerCrmLeads.contactConsentAt,
+      consentBasis: buyerCrmLeads.consentBasis,
     })
       .from(buyerCrmLeads)
       .where(eq(buyerCrmLeads.phone, extracted.phone))
@@ -1856,6 +1923,15 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       if (!existing.purchaseTimeline && extracted.siteVisitPreference) updates.purchaseTimeline = extracted.siteVisitPreference;
       if (!existing.requirement && extracted.requirement) updates.requirement = extracted.requirement;
       if (rawAnswers) updates.formAnswers = { ...(existing.formAnswers ?? {}), ...rawAnswers };
+      if (consentGranted) {
+        updates.contactConsent = true;
+        updates.contactConsentAt = createdAt;
+        updates.consentBasis = `Meta CSV consent field: ${consentField}`;
+      } else if (consentDenied) {
+        updates.contactConsent = false;
+        updates.contactConsentAt = null;
+        updates.consentBasis = `Meta CSV explicitly recorded no contact consent: ${consentField}`;
+      }
       if (!existing.providerFormId && formId) updates.providerFormId = formId;
       if (!existing.providerAdId && adId) updates.providerAdId = adId;
       if (!existing.providerAdName && providerAdName) updates.providerAdName = providerAdName;
@@ -1863,6 +1939,14 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       if (!existing.providerCampaignName && providerCampaignName) updates.providerCampaignName = providerCampaignName;
 
       await db.update(buyerCrmLeads).set(updates).where(eq(buyerCrmLeads._id, existing._id));
+      if (consentDenied && existing.contactConsent) await cancelPendingLeadCalls(existing._id);
+      if (consentGranted) {
+        await queueImportedLeadCall(existing._id, true);
+      } else if (queueConsentedLeads && !consentDenied && existing.contactConsent && existing.contactConsentAt && existing.consentBasis?.trim()) {
+        await queueImportedLeadCall(existing._id, true);
+      } else if (!existing.contactConsent || !existing.contactConsentAt || !existing.consentBasis?.trim()) {
+        callQueue.skippedNoConsent += 1;
+      }
       if (existing.projectId || resolvedProjectId) attributed += 1;
       else unassigned += 1;
       continue;
@@ -1896,9 +1980,10 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
       createdById: req.user!.userId,
     }).onConflictDoNothing().returning({ id: buyerCrmLeads._id });
 
-    if (importedLead && consentGranted) {
-      await enqueueAutonomousLeadCall(importedLead.id, true).catch((error) => {
-        console.warn("Could not enqueue the consented CSV lead for AI calling.", error instanceof Error ? error.message : "");
+    if (importedLead) {
+      await queueImportedLeadCall(importedLead.id, consentGranted).catch((error) => {
+        callQueue.failed += 1;
+        console.warn("Could not queue the imported CSV lead for AI calling.", error instanceof Error ? error.message : "");
       });
     }
 
@@ -1912,11 +1997,20 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
     action: "BUYER_CRM_LEADS_CSV_IMPORTED",
     resourceType: "buyer_crm_lead",
     resourceId: targetProjectId || "all",
-    metadata: { totalRows: parsed.data.length, inserted, duplicates, skipped, attributed, unassigned },
+    metadata: { totalRows: parsed.data.length, inserted, duplicates, skipped, attributed, unassigned, aiCallsQueued: callQueue.queued, aiCallQueueRequested: queueConsentedLeads },
   });
 
   emitBuyerCrmProjectLeadCountUpdate([...affectedProjectIds]);
-  res.json({ success: true, totalRows: parsed.data.length, inserted, duplicates, skipped, attributed, unassigned });
+  res.json({
+    success: true,
+    totalRows: parsed.data.length,
+    inserted,
+    duplicates,
+    skipped,
+    attributed,
+    unassigned,
+    aiCalls: callQueue,
+  });
 });
 
 export default router;

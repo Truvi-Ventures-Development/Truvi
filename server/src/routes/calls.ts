@@ -152,6 +152,59 @@ router.patch("/admin/calls/automation", authenticate, requireRole("ADMIN"), asyn
   }
 });
 
+router.post("/admin/leads/ai-call/bulk", authenticate, requireRole("ADMIN"), async (req: AuthedRequest, res) => {
+  const rawIds = req.body?.leadIds;
+  if (!Array.isArray(rawIds) || rawIds.length < 1 || rawIds.length > 100 || rawIds.some((id) => typeof id !== "string" || !isValidId(id))) {
+    return res.status(400).json({ error: "Select between 1 and 100 valid buyer leads." });
+  }
+
+  const leadIds = [...new Set(rawIds as string[])];
+  const db = getDb();
+  const rows = await db.select().from(buyerCrmLeads).where(inArray(buyerCrmLeads._id, leadIds));
+  const byId = new Map(rows.map((lead) => [lead._id, lead]));
+  const result = {
+    requested: leadIds.length,
+    queued: 0,
+    skippedConsent: 0,
+    skippedAlreadyCalledOrQueued: 0,
+    skippedInvalidOrClosed: 0,
+    skippedConfiguration: 0,
+    notFound: 0,
+    failed: 0,
+  };
+
+  for (const leadId of leadIds) {
+    const lead = byId.get(leadId);
+    if (!lead) {
+      result.notFound += 1;
+      continue;
+    }
+    if (!lead.contactConsent || !lead.contactConsentAt || !lead.consentBasis?.trim()) {
+      result.skippedConsent += 1;
+      continue;
+    }
+    try {
+      await enqueueManualAiCall(lead, req.user!.userId, {
+        delayMs: result.queued * 90_000,
+        trigger: "admin_bulk_queue",
+      });
+      result.queued += 1;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "";
+      if (/contact permission/i.test(reason)) result.skippedConsent += 1;
+      else if (/last two hours|already has an AI call waiting/i.test(reason)) result.skippedAlreadyCalledOrQueued += 1;
+      else if (/valid Indian mobile|closed/i.test(reason)) result.skippedInvalidOrClosed += 1;
+      else if (/not configured/i.test(reason)) result.skippedConfiguration += 1;
+      else result.failed += 1;
+    }
+  }
+
+  return res.status(200).json({
+    ...result,
+    message: `Queued ${result.queued} consented lead(s). Calls are staggered and will start only during the configured calling window.`,
+  });
+});
+
 router.post("/admin/leads/:id/ai-call", authenticate, requireRole("ADMIN"), async (req: AuthedRequest, res) => {
   if (!isValidId(req.params.id)) return res.status(404).json({ error: "Buyer lead not found." });
   const db = getDb();
