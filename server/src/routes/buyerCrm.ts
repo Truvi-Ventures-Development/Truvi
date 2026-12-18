@@ -1938,8 +1938,13 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
 
       await db.update(buyerCrmLeads).set(updates).where(eq(buyerCrmLeads._id, existing._id));
       if (consentDenied && existing.contactConsent) await cancelPendingLeadCalls(existing._id);
-      if (consentGranted) await queueImportedLeadCall(existing._id, true);
-      else if (!consentField) callQueue.skippedNoConsent += 1;
+      if (consentGranted) {
+        await queueImportedLeadCall(existing._id, true);
+      } else if (queueConsentedLeads && !consentDenied && existing.contactConsent && existing.contactConsentAt && existing.consentBasis?.trim()) {
+        await queueImportedLeadCall(existing._id, true);
+      } else if (!existing.contactConsent || !existing.contactConsentAt || !existing.consentBasis?.trim()) {
+        callQueue.skippedNoConsent += 1;
+      }
       if (existing.projectId || resolvedProjectId) attributed += 1;
       else unassigned += 1;
       continue;
