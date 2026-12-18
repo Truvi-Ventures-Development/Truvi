@@ -81,7 +81,9 @@ export const securityHeaders = (req: import("express").Request, res: import("exp
       "https://api.razorpay.com", "https://checkout.razorpay.com",
       "https://accounts.google.com/gsi/",
     ],
-    frameSrc: ["'self'", "https://checkout.razorpay.com", "https://api.razorpay.com", "https://accounts.google.com/gsi/"],
+    // Project map embeds redirect between maps.google.com and www.google.com.
+    // Keep both exact origins allowed; Maps APIs remain separately restricted in connectSrc.
+    frameSrc: ["'self'", "https://checkout.razorpay.com", "https://api.razorpay.com", "https://accounts.google.com/gsi/", "https://maps.google.com", "https://www.google.com"],
     mediaSrc: ["'self'", "data:", "blob:", ...apiOrigins, ...mediaOrigins],
     workerSrc: ["'self'", "blob:"],
     upgradeInsecureRequests: [],
