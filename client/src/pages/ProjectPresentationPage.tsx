@@ -19,6 +19,7 @@ import ProjectPdfDownloadButton from "@/components/ProjectPdfDownloadButton";
 import CallDeveloperButton from "@/components/CallDeveloperButton";
 import ProjectComments from "@/components/ProjectComments";
 import ShareProjectButton from "@/components/ShareProjectButton";
+import ProjectLocationMap from "@/components/ProjectLocationMap";
 import NearbyAmenities from "@/components/NearbyAmenities";
 import type { Project, ProjectAsset } from "@/types";
 import SoldOutBadge from "@/components/SoldOutBadge";
@@ -273,6 +274,8 @@ export default function ProjectPresentationPage() {
   const [leadModalOpen, setLeadModalOpen] = useState(false);
   const [siteVisitDraft, setSiteVisitDraft] = useState<SiteVisitDraft | undefined>();
   const coords = useLocationStore((s) => s.coords);
+  const requestVisitorLocation = useLocationStore((s) => s.request);
+  const locationStatus = useLocationStore((s) => s.status);
   const distanceKm =
     coords && project && typeof project.lat === "number" && typeof project.lng === "number"
       ? haversineKm(coords, { lat: project.lat, lng: project.lng })
@@ -607,21 +610,38 @@ export default function ProjectPresentationPage() {
               <p className="mt-1 text-sm text-white/55">{formatProjectLocation(project.location, project.city)}</p>
             </div>
           </div>
-          <div className="flex flex-col gap-5 rounded-3xl border border-white/10 bg-[#0a0d14]/85 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
-            <div className="flex min-w-0 items-start gap-3">
-              <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-sky-400/25 bg-sky-500/10 text-sky-300">
-                <MapPin size={18} />
-              </span>
-              <div className="min-w-0">
-                <p className="text-sm font-semibold text-white">Project location</p>
-                <p className="mt-1 text-sm leading-relaxed text-white/60">{formatProjectLocation(project.location, project.city)}</p>
-              </div>
+          <div className="mb-4 flex flex-col gap-3 rounded-2xl border border-sky-400/20 bg-sky-500/[0.045] p-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-sky-300">Distance from your location</p>
+              {distanceKm != null ? (
+                <>
+                  <p className="mt-1 text-lg font-semibold text-white">{formatDistance(distanceKm)}</p>
+                  <p className="mt-0.5 text-[11px] text-white/45">Approximate straight-line distance. Open Google Maps directions for the actual road route, distance and travel time.</p>
+                </>
+              ) : (
+                <p className="mt-1 text-sm text-white/65">Allow location access to calculate your approximate distance to this project.</p>
+              )}
             </div>
+            <button
+              type="button"
+              onClick={async () => {
+                const current = await requestVisitorLocation(true);
+                if (!current) toast.error("Location could not be accessed. Allow location permission in your browser and try again.");
+              }}
+              disabled={locationStatus === "loading"}
+              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-sky-400/30 bg-sky-500/10 px-4 py-2.5 text-xs font-semibold text-sky-100 transition hover:bg-sky-500/20 disabled:cursor-wait disabled:opacity-50"
+            >
+              <Navigation size={14} />
+              {locationStatus === "loading" ? "Finding your location…" : coords ? "Refresh my distance" : "Use my location"}
+            </button>
+          </div>
+          <ProjectLocationMap project={project} originCoords={coords} />
+          <div className="mt-4 flex justify-end">
             <Link
               to={`/projects/${project._id}/3d`}
-              className="inline-flex shrink-0 items-center justify-center gap-2 rounded-full border border-sky-400/30 bg-sky-500/10 px-5 py-2.5 text-sm font-medium text-sky-200 transition hover:bg-sky-500/20"
+              className="inline-flex items-center justify-center gap-2 rounded-full border border-sky-400/30 bg-sky-500/10 px-5 py-2.5 text-sm font-medium text-sky-200 transition hover:bg-sky-500/20"
             >
-              <Box size={15} /> View on 3D project map
+              <Box size={15} /> View 3D project plan
             </Link>
           </div>
         </section>
