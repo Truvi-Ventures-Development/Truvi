@@ -86,6 +86,9 @@ export type EngineDataSummary = {
   verifiedProjects: number;
   priceHistoryRecords: number;
   availabilityHistoryRecords: number;
+  verificationRuns: number;
+  fraudFlags: number;
+  categoryRecords: Record<string, number>;
 };
 
 export function describeEngineReadiness(summary: EngineDataSummary) {
@@ -98,7 +101,7 @@ export function describeEngineReadiness(summary: EngineDataSummary) {
     } else if (engine.id === "property") {
       status = summary.properties > 0 ? "PARTIAL" : "PLANNED";
       readinessNote = summary.properties > 0
-        ? `Connected records include ${summary.properties} projects and ${summary.inventoryUnits} inventory units. Historical coverage depends on recorded events.`
+        ? `Connected records include ${summary.properties} projects and ${summary.inventoryUnits} inventory units; ${summary.verificationRuns} verification runs are recorded. Historical coverage depends on recorded events.`
         : "No project records are available yet.";
     } else if (engine.id === "price") {
       status = summary.priceHistoryRecords > 0 ? "PARTIAL" : "PLANNED";
