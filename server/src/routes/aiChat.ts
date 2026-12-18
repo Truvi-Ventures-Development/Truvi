@@ -3,6 +3,7 @@ import { GoogleGenAI } from "@google/genai";
 import { authenticate, requireRole, AuthedRequest } from "../middleware/auth";
 import { aiChatLimiter, aiChatDailyLimiter } from "../middleware/security";
 import { retrieveContext } from "../services/askTruviService";
+import { getGeminiKey } from "../services/geminiKey";
 import { buildEngineSystemContext, detectEngineIds, INTELLIGENCE_ENGINES } from "../services/intelligence/engineRegistry";
 
 const router = Router();
@@ -227,17 +228,6 @@ function plainFromRaw(raw: string): string {
     .replace(/\\n/g, "\n")
     .replace(/\\"/g, '"')
     .trim() || "Sorry, I couldn't format that answer. Please ask again.";
-}
-
-/**
- * Read Gemini API key defensively: strip whitespace/newlines and wrapping
- * quotes so dashboard-pasted values still work.
- */
-function getGeminiKey(): { key: string | undefined; sanitized: boolean } {
-  const raw = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-  if (!raw) return { key: undefined, sanitized: false };
-  const cleaned = raw.trim().replace(/^["']+|["']+$/g, "");
-  return { key: cleaned || undefined, sanitized: cleaned !== raw };
 }
 
 /**
