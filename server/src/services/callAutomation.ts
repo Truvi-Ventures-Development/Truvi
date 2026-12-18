@@ -145,6 +145,7 @@ export type AutonomousLeadCallQueueResult =
   | "HISTORICAL_IMPORT"
   | "RECENT_CALL_EXISTS"
   | "ALREADY_QUEUED"
+  | "CALLING_PROVIDER_NOT_CONFIGURED"
   | "QUEUED";
 
 /** Called after a genuinely new CRM lead is saved. Automatic calling is opt-in and OFF by default. */
@@ -161,6 +162,7 @@ export async function enqueueAutonomousLeadCall(leadId: string, leadHasConsent: 
   }).from(buyerCrmLeads).where(eq(buyerCrmLeads._id, leadId)).limit(1);
   if (!lead) return "LEAD_NOT_FOUND";
   if (!lead.contactConsent || !lead.contactConsentAt || !lead.consentBasis?.trim()) return "CONSENT_NOT_RECORDED";
+  if (!getCallAutomationConfigStatus().configured) return "CALLING_PROVIDER_NOT_CONFIGURED";
   // Historical backfills never trigger calls automatically. The admin can
   // explicitly queue these through the CSV import option or bulk lead actions.
   if (lead.createdAt.getTime() < Date.now() - 24 * 60 * 60_000) return "HISTORICAL_IMPORT";
