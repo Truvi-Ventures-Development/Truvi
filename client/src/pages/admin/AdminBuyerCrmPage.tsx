@@ -805,6 +805,32 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
     }
   }
 
+  async function handleBulkQueueAiCalls() {
+    if (!selectedIds.length) return;
+    if (selectedIds.length > 100) {
+      toast.error("Queue at most 100 leads per batch.");
+      return;
+    }
+    if (!window.confirm(`Queue AI calls for up to ${selectedIds.length} selected leads that have recorded contact consent? Calls are staggered and scheduled only during the configured calling window.`)) return;
+    setBulkLoading(true);
+    try {
+      const response = await api.post("/admin/leads/ai-call/bulk", { leadIds: selectedIds });
+      const result = response.data;
+      toast.success(`AI call queue: ${result.queued} queued from ${result.requested} selected leads.`);
+      const skipped = result.skippedConsent + result.skippedAlreadyCalledOrQueued + result.skippedInvalidOrClosed + result.skippedConfiguration + result.notFound + result.failed;
+      if (skipped > 0) {
+        toast.error(`Skipped ${skipped}: no consent ${result.skippedConsent}, already called/queued ${result.skippedAlreadyCalledOrQueued}, invalid/closed ${result.skippedInvalidOrClosed}, config missing ${result.skippedConfiguration}, not found ${result.notFound}, failed ${result.failed}.`);
+      }
+      setSelectedIds([]);
+      setTab("calls");
+      await Promise.all([loadCallAutomation(), loadCalls()]);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || "Could not queue the selected AI calls.");
+    } finally {
+      setBulkLoading(false);
+    }
+  }
+
   const maxPage = Math.max(1, Math.ceil(total / 30));
   const buyerMaxPage = Math.max(1, Math.ceil(buyerTotal / 50));
   const setFormField = <K extends keyof ReturnType<typeof blankForm>>(key: K, value: ReturnType<typeof blankForm>[K]) =>
@@ -1566,6 +1592,18 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                       </div>
                     )}
 
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        disabled={bulkLoading}
+                        onClick={() => void handleBulkQueueAiCalls()}
+                        title="Queues only selected leads with recorded contact consent; historical CSV dates do not block an explicit admin queue."
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-violet-400/30 bg-violet-400/10 px-3 py-1.5 text-xs font-semibold text-violet-100 hover:bg-violet-400/20 disabled:opacity-50 transition"
+                      >
+                        <Bot size={13} />
+                        {bulkLoading ? "Queueing…" : "Queue AI calls"}
+                      </button>
+                    )}
                     <div className="flex items-center gap-1.5">
                       <select
                         value={bulkStatusVal}
