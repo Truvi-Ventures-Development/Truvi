@@ -25,7 +25,7 @@ import { isValidId } from "../lib/ids";
 import { logAudit } from "../services/audit";
 import { createNotifications } from "../services/notificationService";
 import { getTelephonyProvider } from "../services/telephony";
-import { cancelPendingLeadCalls, enqueueAutonomousLeadCall } from "../services/callAutomation";
+import { cancelPendingLeadCalls, enqueueAutonomousLeadCall, enqueueManualAiCall, getCallAutomationConfigStatus } from "../services/callAutomation";
 import { emitBuyerCrmProjectLeadCountUpdate } from "../sockets";
 
 const router = Router();
