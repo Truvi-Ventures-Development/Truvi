@@ -1779,7 +1779,7 @@ router.get("/admin/csv-imports/:id/download", requireRole("ADMIN"), async (req: 
 
   if (!record) return res.status(404).json({ error: "CSV import file was not found." });
 
-  const filename = record.filename.replace(/[\\/\\r\\n"]/g, "_").trim() || "truvi-leads.csv";
+  const filename = record.filename.split(String.fromCharCode(92)).join("_").split("/").join("_").replaceAll("\r", "_").replaceAll("\n", "_").replaceAll('"', "_").trim() || "truvi-leads.csv";
   const fallbackFilename = filename.replace(/[^a-zA-Z0-9._-]/g, "_") || "truvi-leads.csv";
   res.setHeader("Content-Type", "text/csv; charset=utf-8");
   res.setHeader("Content-Disposition", `attachment; filename="${fallbackFilename}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
