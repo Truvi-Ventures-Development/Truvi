@@ -74,9 +74,7 @@ export function detectEngineIds(message: string): string[] {
 export function buildEngineSystemContext(ids: string[]): string {
   const engines = ids.map(getEngine).filter((engine): engine is IntelligenceEngine => Boolean(engine));
   return engines.map((engine) =>
-    `ENGINE ${engine.id} — ${engine.name} [${engine.status}]: ${engine.description}
-Capabilities: ${engine.capabilities.join(", ")}.
-Data domains: ${engine.dataDomains.join(", ")}.`
+    `ENGINE ${engine.id} — ${engine.name} [${engine.status}]: ${engine.description}\nCapabilities: ${engine.capabilities.join(", ")}.\nData domains: ${engine.dataDomains.join(", ")}.`
   ).join("\n\n");
 }
 
