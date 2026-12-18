@@ -84,7 +84,7 @@ export const securityHeaders = (req: import("express").Request, res: import("exp
     fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
     connectSrc: [
       "'self'", ...apiOrigins, ...clientOrigins, ...socketOrigins,
-      "https://maps.googleapis.com", "https://mapsresources-pa.googleapis.com", "https://maps.gstatic.com", "https://places.googleapis.com",
+      "https://maps.googleapis.com", "https://mapsresources-pa.googleapis.com", "https://maps.gstatic.com", "https://keyhole-pa.googleapis.com", "https://places.googleapis.com",
       "https://api.razorpay.com", "https://checkout.razorpay.com",
       "https://googleapis.l.google.com", "https://clients.l.google.com", "https://maps.l.google.com", "https://mt.l.google.com", "https://khm.l.google.com", "https://csi.gstatic.com",
       "https://accounts.google.com/gsi/",
