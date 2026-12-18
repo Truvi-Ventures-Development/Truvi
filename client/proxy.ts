@@ -79,7 +79,7 @@ function pageContentSecurityPolicy(requestUrl: string): string {
   ])];
   const imageSources = [...new Set([
     "'self'", "data:", "blob:", apiOrigin, ...mediaOrigins,
-    "https://maps.googleapis.com", "https://mapsresources-pa.googleapis.com", "https://maps.gstatic.com",
+    "https://maps.googleapis.com", "https://mapsresources-pa.googleapis.com", "https://maps.gstatic.com", "https://keyhole-pa.googleapis.com",
     "https://khmdb0.google.com", "https://khmdb0.googleapis.com", "https://khmdb1.google.com", "https://khmdb1.googleapis.com",
     "https://khm.google.com", "https://khm.googleapis.com", "https://khm0.google.com", "https://khm0.googleapis.com", "https://khm1.google.com", "https://khm1.googleapis.com",
     "https://khms0.google.com", "https://khms0.googleapis.com", "https://khms1.google.com", "https://khms1.googleapis.com",
