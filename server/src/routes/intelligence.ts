@@ -7,6 +7,7 @@ import { count, eq } from "drizzle-orm";
 import { aiChatLimiter } from "../middleware/security";
 import { INTELLIGENCE_ENGINES, buildEngineSystemContext } from "../services/intelligence/engineRegistry";
 import { GoogleGenAI } from "@google/genai";
+import { z } from "zod";
 import { getGeminiKey } from "../services/geminiKey";
 
 const router = Router();
@@ -52,9 +53,9 @@ router.get("/engines", authenticate, requireRole("ADMIN", "DEVELOPER", "CP", "BU
  * a question. It does not return private data or make an AI/provider call.
  */
 router.post("/advisor", authenticate, aiChatLimiter, async (req: AuthedRequest, res) => {
-  const schema = (await import("zod")).z.object({
-    message: (await import("zod")).z.string().trim().min(1).max(2000),
-    context: (await import("zod")).z.record((await import("zod")).z.string(), (await import("zod")).z.unknown()).optional(),
+  const schema = z.object({
+    message: z.string().trim().min(1).max(2000),
+    context: z.record(z.string(), z.unknown()).optional(),
   });
   const parsed = schema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "message must contain 1–2000 characters." });
