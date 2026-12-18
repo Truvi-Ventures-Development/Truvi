@@ -14,6 +14,7 @@ export type IntelligenceEngine = {
   description: string;
   capabilities: string[];
   status: IntelligenceStatus;
+  readinessNote?: string;
   dataDomains: string[];
 };
 
