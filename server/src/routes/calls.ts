@@ -173,7 +173,7 @@ router.post("/admin/leads/ai-call/bulk", authenticate, requireRole("ADMIN"), asy
     failed: 0,
   };
 
-  for (const [index, leadId] of leadIds.entries()) {
+  for (const leadId of leadIds) {
     const lead = byId.get(leadId);
     if (!lead) {
       result.notFound += 1;
