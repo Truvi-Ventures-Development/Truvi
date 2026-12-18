@@ -1,14 +1,14 @@
 import { Router } from "express";
 import { authenticate, AuthedRequest, requireRole } from "../middleware/auth";
-import { describeEngineReadiness, detectEngineIds, INTELLIGENCE_ENGINES } from "../services/intelligence/engineRegistry";
+import { describeEngineReadiness, detectEngineIds, INTELLIGENCE_ENGINES, buildEngineSystemContext } from "../services/intelligence/engineRegistry";
 import { getDb } from "../config/db";
 import { projects, units, projectRegulatoryApprovals, inventoryPriceHistory, inventoryAvailabilityHistory } from "../db/schema";
 import { count, eq } from "drizzle-orm";
 import { aiChatLimiter } from "../middleware/security";
-import { INTELLIGENCE_ENGINES, buildEngineSystemContext } from "../services/intelligence/engineRegistry";
 import { GoogleGenAI } from "@google/genai";
 import { z } from "zod";
 import { getGeminiKey } from "../services/geminiKey";
+import { retrieveContext } from "../services/askTruviService";
 
 const router = Router();
 
@@ -67,6 +67,7 @@ router.post("/advisor", authenticate, aiChatLimiter, async (req: AuthedRequest, 
   if (!key) return res.status(503).json({ error: "AI service is not configured." });
 
   try {
+    const retrieved = await retrieveContext(message);
     const [projectCount] = await getDb().select({ value: count() }).from(projects);
     const [unitCount] = await getDb().select({ value: count() }).from(units);
     const [approvalCount] = await getDb().select({ value: count() }).from(projectRegulatoryApprovals);
@@ -93,6 +94,9 @@ router.post("/advisor", authenticate, aiChatLimiter, async (req: AuthedRequest, 
 Matched specialist engines:
 ${buildEngineSystemContext(engineIds)}
 
+Retrieved Truvi evidence from the existing permission-aware Ask Truvi retrieval pipeline:
+${JSON.stringify({ intent: retrieved.intent, catalog: retrieved.catalog, projects: retrieved.projects, builders: retrieved.builders, location: retrieved.location, retrievalNotes: retrieved.retrievalNotes }, null, 1)}
+
 Connected Truvi platform data coverage summary (aggregate counts only):
 ${JSON.stringify(summary)}
 
@@ -103,6 +107,7 @@ IMPORTANT: Counts indicate data existence, not validation or completeness. The p
     return res.json({
       reply: response.text?.trim() || "I could not produce an answer. Please try again.",
       engines: engines.map(({ id, name, status }) => ({ id, name, status })),
+      retrievedIntent: retrieved.intent,
       dataCoverage: summary,
       limitations: ["This answer uses aggregate platform coverage, not a project-specific evidence retrieval.", "Confirm legal matters with an independent qualified professional.", "Forecasts and investment scenarios are not guaranteed outcomes."],
     });
