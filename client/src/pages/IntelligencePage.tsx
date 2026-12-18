@@ -199,8 +199,8 @@ export default function IntelligencePage() {
                           </div>
                           <StatusIcon size={18} className="mt-1 shrink-0 text-white/65" />
                         </div>
-                        <p className="mt-3 min-h-[66px] text-sm leading-6 text-muted-foreground">{engine.description}</p>
-                        {engine.readinessNote && <p className="mt-2 text-xs leading-5 text-white/45">{engine.readinessNote}</p>}\n                        {engine.readinessNote && <p className="mt-2 text-xs leading-5 text-white/45">{engine.readinessNote}</p>}
+                        <p className="mt-3 min-h-[66px] text-sm leading-6 text-muted-foreground">{engine.description}</p>{engine.readinessNote && <p className="mt-2 text-xs leading-5 text-white/45">{engine.readinessNote}</p>}
+                        {engine.readinessNote && <p className="mt-2 text-xs leading-5 text-white/45">{engine.readinessNote}</p>}
                         <span className={`mt-4 inline-flex rounded-full border px-2.5 py-1 text-[10px] font-medium ${meta.cls}`}>{meta.label}</span>
                         <div className="mt-4 border-t border-white/10 pt-3">
                           <p className="text-[10px] uppercase tracking-wider text-white/35">Capabilities</p>
