@@ -162,8 +162,9 @@ export default function IntelligencePage() {
               <div className="flex items-center gap-2 text-sm font-semibold"><BrainCircuit size={16} className="text-emerald-200" /> TRUVI AI Advisor</div>
               <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-white/85">{advisorAnswer.reply}</p>
               <div className="mt-4 flex flex-wrap gap-2">
-                {advisorAnswer.engines.map((engine) => <span key={engine.id} className={`rounded-full border px-2.5 py-1 text-[10px] ${statusMeta[engine.status].cls}`}>{engine.name}</span>)}
+                {advisorAnswer.engines.map((engine) => <span key={engine.id} className={`rounded-full border px-2.5 py-1 text-[10px] ${statusMeta[engine.status].cls}`}>{engine.name} · {statusMeta[engine.status].label}</span>)}
               </div>
+              {advisorAnswer.dataCoverage && <p className="mt-3 text-xs text-white/45">Connected platform records: {Object.entries(advisorAnswer.dataCoverage).map(([key, value]) => `${key.replace(/[A-Z]/g, (letter) => ` ${letter.toLowerCase()}`)} ${value}`).join(" · ")}</p>}
               <ul className="mt-4 list-disc space-y-1 pl-5 text-xs text-white/45">
                 {advisorAnswer.limitations.map((item) => <li key={item}>{item}</li>)}
               </ul>
