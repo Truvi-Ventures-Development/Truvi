@@ -67,18 +67,26 @@ export const securityHeaders = (req: import("express").Request, res: import("exp
     // GIS injects a temporary inline DOM button while its account-aware iframe
     // loads. Permit those inline styles, otherwise the fallback logo/text can
     // render at its raw SVG size under production CSP.
-    styleSrc: ["'self'", "'unsafe-inline'", "https://accounts.google.com/gsi/style"],
+    styleSrc: ["'self'", "'unsafe-inline'", "https://accounts.google.com/gsi/style", "https://fonts.googleapis.com"],
     styleSrcAttr: ["'unsafe-inline'"],
     imgSrc: [
       "'self'", "data:", "blob:", ...apiOrigins, ...mediaOrigins,
-      "https://maps.googleapis.com", "https://maps.gstatic.com",
+      "https://maps.googleapis.com", "https://mapsresources-pa.googleapis.com", "https://maps.gstatic.com",
+      "https://khmdb0.google.com", "https://khmdb0.googleapis.com", "https://khmdb1.google.com", "https://khmdb1.googleapis.com",
+      "https://khm.google.com", "https://khm.googleapis.com", "https://khm0.google.com", "https://khm0.googleapis.com", "https://khm1.google.com", "https://khm1.googleapis.com",
+      "https://khms0.google.com", "https://khms0.googleapis.com", "https://khms1.google.com", "https://khms1.googleapis.com",
+      "https://khms2.google.com", "https://khms2.googleapis.com", "https://khms3.google.com", "https://khms3.googleapis.com",
+      "https://geo0.ggpht.com", "https://geo1.ggpht.com", "https://geo2.ggpht.com", "https://geo3.ggpht.com",
+      "https://lh3.ggpht.com", "https://lh4.ggpht.com", "https://lh5.ggpht.com", "https://lh6.ggpht.com",
+      "https://lh3.googleusercontent.com", "https://lh4.googleusercontent.com", "https://lh5.googleusercontent.com", "https://lh6.googleusercontent.com",
       "https://server.arcgisonline.com", "https://*.basemaps.cartocdn.com",
     ],
-    fontSrc: ["'self'", "data:"],
+    fontSrc: ["'self'", "data:", "https://fonts.gstatic.com"],
     connectSrc: [
       "'self'", ...apiOrigins, ...clientOrigins, ...socketOrigins,
-      "https://maps.googleapis.com", "https://maps.gstatic.com", "https://places.googleapis.com",
+      "https://maps.googleapis.com", "https://mapsresources-pa.googleapis.com", "https://maps.gstatic.com", "https://places.googleapis.com",
       "https://api.razorpay.com", "https://checkout.razorpay.com",
+      "https://googleapis.l.google.com", "https://clients.l.google.com", "https://maps.l.google.com", "https://mt.l.google.com", "https://khm.l.google.com", "https://csi.gstatic.com",
       "https://accounts.google.com/gsi/",
     ],
     // Project map embeds redirect between maps.google.com and www.google.com.
