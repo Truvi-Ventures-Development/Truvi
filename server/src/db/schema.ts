@@ -1000,6 +1000,33 @@ export const buyerCrmLeadAssignments = pgTable(
 );
 export type IBuyerCrmLeadAssignment = typeof buyerCrmLeadAssignments.$inferSelect;
 
+/** Original CSV uploads and import outcomes. File contents are admin-download only. */
+export const buyerCrmCsvImports = pgTable(
+  "buyer_crm_csv_imports",
+  {
+    _id: uuid("id").defaultRandom().primaryKey(),
+    filename: text("filename").notNull(),
+    fileContentBase64: text("file_content_base64").notNull(),
+    fileSizeBytes: integer("file_size_bytes").notNull().default(0),
+    totalRows: integer("total_rows").notNull().default(0),
+    inserted: integer("inserted").notNull().default(0),
+    duplicates: integer("duplicates").notNull().default(0),
+    skipped: integer("skipped").notNull().default(0),
+    attributed: integer("attributed").notNull().default(0),
+    unassigned: integer("unassigned").notNull().default(0),
+    aiCallsRequested: boolean("ai_calls_requested").notNull().default(false),
+    aiCallsQueued: integer("ai_calls_queued").notNull().default(0),
+    projectId: uuid("project_id").references(() => projects._id, { onDelete: "set null" }),
+    uploadedById: uuid("uploaded_by_id").references(() => users._id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => [
+    index("buyer_crm_csv_imports_created_idx").on(t.createdAt),
+    index("buyer_crm_csv_imports_uploader_idx").on(t.uploadedById, t.createdAt),
+  ],
+);
+export type IBuyerCrmCsvImport = typeof buyerCrmCsvImports.$inferSelect;
+
 export type InterestLevel = "HOT" | "WARM" | "COLD" | "NOT_INTERESTED" | "UNKNOWN";
 export type AutomationJobType = "AI_CALL" | "WHATSAPP_WELCOME" | "WHATSAPP_MISSED_RETRY" | "FOLLOWUP_REMINDER";
 export type AutomationJobStatus = "PENDING" | "RUNNING" | "COMPLETED" | "FAILED" | "CANCELED";
