@@ -9,6 +9,7 @@ import { getDatabaseStatus, getDb } from "../config/db";
 import { getEnv } from "../config/env";
 import {
   buyerCrmActivities,
+  buyerCrmCsvImports,
   buyerCrmLeadAssignments,
   buyerCrmLeads,
   calls,
@@ -1737,6 +1738,55 @@ router.post("/admin/meta-mappings/:id/sync", requireRole("ADMIN"), async (req: A
   }
 });
 
+
+router.get("/admin/csv-imports", requireRole("ADMIN"), async (_req: AuthedRequest, res: Response) => {
+  const limit = Math.max(1, Math.min(100, Number(_req.query.limit) || 50));
+  const db = getDb();
+  const imports = await db.select({
+    _id: buyerCrmCsvImports._id,
+    filename: buyerCrmCsvImports.filename,
+    fileSizeBytes: buyerCrmCsvImports.fileSizeBytes,
+    totalRows: buyerCrmCsvImports.totalRows,
+    inserted: buyerCrmCsvImports.inserted,
+    duplicates: buyerCrmCsvImports.duplicates,
+    skipped: buyerCrmCsvImports.skipped,
+    attributed: buyerCrmCsvImports.attributed,
+    unassigned: buyerCrmCsvImports.unassigned,
+    aiCallsRequested: buyerCrmCsvImports.aiCallsRequested,
+    aiCallsQueued: buyerCrmCsvImports.aiCallsQueued,
+    projectId: buyerCrmCsvImports.projectId,
+    createdAt: buyerCrmCsvImports.createdAt,
+    uploadedByName: users.name,
+  })
+    .from(buyerCrmCsvImports)
+    .leftJoin(users, eq(buyerCrmCsvImports.uploadedById, users._id))
+    .orderBy(desc(buyerCrmCsvImports.createdAt))
+    .limit(limit);
+  res.json({ imports, limit });
+});
+
+router.get("/admin/csv-imports/:id/download", requireRole("ADMIN"), async (req: AuthedRequest, res: Response) => {
+  const importId = String(req.params.id ?? "");
+  if (!isValidId(importId)) return res.status(400).json({ error: "Invalid CSV import ID." });
+
+  const [record] = await getDb().select({
+    filename: buyerCrmCsvImports.filename,
+    fileContentBase64: buyerCrmCsvImports.fileContentBase64,
+  })
+    .from(buyerCrmCsvImports)
+    .where(eq(buyerCrmCsvImports._id, importId))
+    .limit(1);
+
+  if (!record) return res.status(404).json({ error: "CSV import file was not found." });
+
+  const filename = record.filename.split(String.fromCharCode(92)).join("_").split("/").join("_").replaceAll("\r", "_").replaceAll("\n", "_").replaceAll('"', "_").trim() || "truvi-leads.csv";
+  const fallbackFilename = filename.replace(/[^a-zA-Z0-9._-]/g, "_") || "truvi-leads.csv";
+  res.setHeader("Content-Type", "text/csv; charset=utf-8");
+  res.setHeader("Content-Disposition", `attachment; filename="${fallbackFilename}"; filename*=UTF-8''${encodeURIComponent(filename)}`);
+  res.setHeader("Cache-Control", "private, no-store");
+  return res.send(Buffer.from(record.fileContentBase64, "base64"));
+});
+
 router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file"), async (req: AuthedRequest, res: Response) => {
   if (!req.file) return res.status(400).json({ error: "Choose a CSV file to upload." });
   const targetProjectId = req.body.projectId && isValidId(req.body.projectId) ? req.body.projectId : null;
@@ -1992,12 +2042,36 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
     else unassigned += 1;
   }
 
+
+  let csvImportId: string | null = null;
+  try {
+    const [savedImport] = await db.insert(buyerCrmCsvImports).values({
+      filename: req.file.originalname.slice(0, 255) || "truvi-leads.csv",
+      fileContentBase64: req.file.buffer.toString("base64"),
+      fileSizeBytes: req.file.size,
+      totalRows: parsed.data.length,
+      inserted,
+      duplicates,
+      skipped,
+      attributed,
+      unassigned,
+      aiCallsRequested: queueConsentedLeads,
+      aiCallsQueued: callQueue.queued,
+      projectId: targetProjectId,
+      uploadedById: req.user!.userId,
+    }).returning({ _id: buyerCrmCsvImports._id });
+    csvImportId = savedImport?._id ?? null;
+  } catch (error) {
+    // Do not report the lead import itself as failed after rows have been saved.
+    console.warn("Buyer CRM CSV import history could not be saved.", error instanceof Error ? error.message : "");
+  }
+
   await logAudit({
     userId: req.user!.userId,
     action: "BUYER_CRM_LEADS_CSV_IMPORTED",
     resourceType: "buyer_crm_lead",
     resourceId: targetProjectId || "all",
-    metadata: { totalRows: parsed.data.length, inserted, duplicates, skipped, attributed, unassigned, aiCallsQueued: callQueue.queued, aiCallQueueRequested: queueConsentedLeads },
+    metadata: { totalRows: parsed.data.length, inserted, duplicates, skipped, attributed, unassigned, aiCallsQueued: callQueue.queued, aiCallQueueRequested: queueConsentedLeads, csvImportId },
   });
 
   emitBuyerCrmProjectLeadCountUpdate([...affectedProjectIds]);
@@ -2010,6 +2084,8 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
     attributed,
     unassigned,
     aiCalls: callQueue,
+    csvImportId,
+    historySaved: Boolean(csvImportId),
   });
 });
 

@@ -2458,6 +2458,25 @@ async function ensureSchema(db: Db): Promise<void> {
      )`,
     `CREATE INDEX IF NOT EXISTS "investor_conversation_messages_thread_idx" ON "investor_conversation_messages" ("conversation_id", "created_at")`,
     `CREATE INDEX IF NOT EXISTS "investor_conversation_messages_sender_idx" ON "investor_conversation_messages" ("sender_user_id", "created_at")`,
+    `CREATE TABLE IF NOT EXISTS "buyer_crm_csv_imports" (
+       "id" uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+       "filename" text NOT NULL,
+       "file_content_base64" text NOT NULL,
+       "file_size_bytes" integer NOT NULL DEFAULT 0,
+       "total_rows" integer NOT NULL DEFAULT 0,
+       "inserted" integer NOT NULL DEFAULT 0,
+       "duplicates" integer NOT NULL DEFAULT 0,
+       "skipped" integer NOT NULL DEFAULT 0,
+       "attributed" integer NOT NULL DEFAULT 0,
+       "unassigned" integer NOT NULL DEFAULT 0,
+       "ai_calls_requested" boolean NOT NULL DEFAULT false,
+       "ai_calls_queued" integer NOT NULL DEFAULT 0,
+       "project_id" uuid REFERENCES "projects"("id") ON DELETE SET NULL,
+       "uploaded_by_id" uuid REFERENCES "users"("id") ON DELETE SET NULL,
+       "created_at" timestamptz NOT NULL DEFAULT now()
+     )`,
+    `CREATE INDEX IF NOT EXISTS "buyer_crm_csv_imports_created_idx" ON "buyer_crm_csv_imports" ("created_at")`,
+    `CREATE INDEX IF NOT EXISTS "buyer_crm_csv_imports_uploader_idx" ON "buyer_crm_csv_imports" ("uploaded_by_id", "created_at")`,
     // Verification-engine extensions + vector/pgcrypto objects (Phase 1).
     ...VERIFICATION_BOOT_SQL,
   ];
