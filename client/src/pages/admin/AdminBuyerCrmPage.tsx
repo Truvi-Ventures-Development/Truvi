@@ -592,6 +592,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
   const [showCsvImport, setShowCsvImport] = useState(false);
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [csvProjectId, setCsvProjectId] = useState("");
+  const [queueCsvAiCalls, setQueueCsvAiCalls] = useState(false);
   const [importingCsv, setImportingCsv] = useState(false);
   const [showMetaConfigHelp, setShowMetaConfigHelp] = useState(false);
 
@@ -1027,15 +1028,30 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
       const formData = new FormData();
       formData.append("file", csvFile);
       if (csvProjectId) formData.append("projectId", csvProjectId);
+      formData.append("queueConsentedLeads", queueCsvAiCalls ? "true" : "false");
 
       const res = await api.post("/buyer-crm/admin/import-leads-csv", formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      const { inserted, duplicates, totalRows, attributed = 0, unassigned = 0 } = res.data;
+      const { inserted, duplicates, totalRows, attributed = 0, unassigned = 0, aiCalls } = res.data;
       toast.success(
         `CSV import complete! Added ${inserted} leads; ${attributed} linked to projects and ${unassigned} left unassigned (${duplicates} duplicates out of ${totalRows} rows).`
       );
+      if (aiCalls?.requested) {
+        toast.success(`AI calling queue: ${aiCalls.queued} queued; ${aiCalls.skippedConsent} skipped without recorded consent.`);
+        if (aiCalls.skippedConfiguration > 0) {
+          toast.error(`AI calling is not configured. Missing: ${(aiCalls.configurationMissing ?? []).join(", ") || "server calling configuration"}.`);
+        }
+        if (aiCalls.skippedBatchLimit > 0) {
+          toast.error(`${aiCalls.skippedBatchLimit} consented lead(s) were not queued because one CSV batch is limited to 100 calls.`);
+        }
+      } else if (aiCalls && (aiCalls.skippedAutomaticCallsDisabled || aiCalls.skippedHistoricalAutomatic)) {
+        toast.error(
+          `No automatic calls queued: ${aiCalls.skippedAutomaticCallsDisabled} skipped because automatic calling is paused; ${aiCalls.skippedHistoricalAutomatic} are historical leads. Select leads and use the bulk Queue AI calls action for a reviewed batch.`
+        );
+      }
       setCsvFile(null);
+      setQueueCsvAiCalls(false);
       setShowCsvImport(false);
       await Promise.all([loadLeads(), loadSetup()]);
     } catch (err: any) {
@@ -2498,6 +2514,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                 onClick={() => {
                   setShowCsvImport(false);
                   setCsvFile(null);
+                  setQueueCsvAiCalls(false);
                 }}
                 className="rounded-full border border-white/10 p-1.5 hover:bg-white/10"
               >
@@ -2557,9 +2574,24 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                 <p className="font-semibold text-foreground">Field Validation & Parsing Rules:</p>
                 <p>• <strong className="text-foreground">Required fields:</strong> <code>full_name</code>, <code>phone_number</code>, <code>email_id</code> (rows missing these will be skipped).</p>
                 <p>• <strong className="text-foreground">Supported form fields:</strong> <code>city</code>, <code>kab_aap_site_visit_karna_chahenge?</code>, <code>aap_kitne_size_ka_plot_prefer_karenge?</code>, <code>aapka_approximate_budget_kya_hai?</code>.</p>
+                <p>• <strong className="text-foreground">Contact permission:</strong> AI calls require a consent column such as <code>contact_consent</code>, <code>consent_to_contact</code>, or <code>marketing_consent</code> with an explicit Yes / True / 1 / Agree value.</p>
+                <p>• <strong className="text-foreground">Historical imports:</strong> Old CSV submission dates are not auto-called. Use the explicit queue option below for opted-in leads only.</p>
                 <p>• <strong className="text-foreground">Missing optional values:</strong> If plot size, budget, city, or visit timing are blank or missing, the lead will still upload successfully.</p>
                 <p>• <strong className="text-foreground">Smart deduplication:</strong> Leads with matching phone numbers update the existing contact without duplicating.</p>
               </div>
+
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-violet-400/25 bg-violet-400/[0.06] p-3">
+                <input
+                  type="checkbox"
+                  checked={queueCsvAiCalls}
+                  onChange={(event) => setQueueCsvAiCalls(event.target.checked)}
+                  className="mt-0.5 size-4 accent-violet-500"
+                />
+                <span className="space-y-1">
+                  <span className="block text-xs font-semibold text-foreground">Queue AI calls for CSV leads with recorded contact consent</span>
+                  <span className="block text-[11px] leading-5 text-muted-foreground">This is a one-time admin action for this import. Leads without explicit consent are never called. Up to 100 calls are queued, staggered by 90 seconds, and scheduled only within the configured calling hours. Bolna and HTTPS webhook configuration must be complete.</span>
+                </span>
+              </label>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-white/10">
                 <button
