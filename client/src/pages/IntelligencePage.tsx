@@ -15,6 +15,7 @@ type Engine = {
   dataDomains: string[];
 };
 type Preview = { intent: string[]; engines: Array<Pick<Engine, "id" | "name" | "status" | "description">>; note: string };
+type AdvisorResponse = { reply: string; engines: Array<Pick<Engine, "id" | "name" | "status">>; dataCoverage: Record<string, number>; limitations: string[] };
 
 const statusMeta: Record<EngineStatus, { label: string; icon: typeof CheckCircle2; cls: string }> = {
   AVAILABLE: { label: "Available", icon: CheckCircle2, cls: "border-emerald-400/25 bg-emerald-400/10 text-emerald-300" },
@@ -37,6 +38,9 @@ export default function IntelligencePage() {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewError, setPreviewError] = useState("");
+  const [advisorAnswer, setAdvisorAnswer] = useState<AdvisorResponse | null>(null);
+  const [advisorLoading, setAdvisorLoading] = useState(false);
+  const [advisorError, setAdvisorError] = useState("");
 
   useEffect(() => {
     document.title = "TRUVI — Intelligence";
@@ -63,6 +67,21 @@ export default function IntelligencePage() {
       setPreviewError(error?.response?.data?.error || "Could not analyse this question.");
     } finally {
       setPreviewLoading(false);
+    }
+  }
+
+  async function askAdvisor() {
+    if (!query.trim()) return;
+    setAdvisorLoading(true);
+    setAdvisorError("");
+    setAdvisorAnswer(null);
+    try {
+      const response = await api.post("/intelligence/advisor", { message: query.trim() });
+      setAdvisorAnswer(response.data as AdvisorResponse);
+    } catch (error: any) {
+      setAdvisorError(error?.response?.data?.error || "TRUVI AI Advisor could not answer this question.");
+    } finally {
+      setAdvisorLoading(false);
     }
   }
 
@@ -132,10 +151,24 @@ export default function IntelligencePage() {
                 })}
               </div>
               <p className="mt-3 text-xs leading-5 text-muted-foreground">{preview.note}</p>
+              <button onClick={() => void askAdvisor()} disabled={advisorLoading || !query.trim()} className="mt-4 inline-flex items-center gap-2 rounded-lg bg-sky-300/15 px-3 py-2 text-sm text-sky-100 disabled:opacity-50">{advisorLoading ? "Thinking…" : "Ask this question"} <ArrowRight size={15} /></button>
               <Link to={advisorUrl()} className="mt-4 inline-flex items-center gap-2 text-sm text-sky-200 hover:text-white">Continue in AI Advisor <ArrowRight size={15} /></Link>
             </div>
           )}
-        </div>
+        {advisorError && <p role="alert" className="mt-3 text-sm text-rose-300">{advisorError}</p>}
+          {advisorAnswer && (
+            <div className="mt-5 rounded-2xl border border-emerald-300/15 bg-emerald-300/[0.04] p-5">
+              <div className="flex items-center gap-2 text-sm font-semibold"><BrainCircuit size={16} className="text-emerald-200" /> TRUVI AI Advisor</div>
+              <p className="mt-4 whitespace-pre-wrap text-sm leading-7 text-white/85">{advisorAnswer.reply}</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {advisorAnswer.engines.map((engine) => <span key={engine.id} className={`rounded-full border px-2.5 py-1 text-[10px] ${statusMeta[engine.status].cls}`}>{engine.name}</span>)}
+              </div>
+              <ul className="mt-4 list-disc space-y-1 pl-5 text-xs text-white/45">
+                {advisorAnswer.limitations.map((item) => <li key={item}>{item}</li>)}
+              </ul>
+            </div>
+          )}
+</div>
       </section>
 
       <section id="engines" className="mx-auto max-w-7xl scroll-mt-24 px-5 py-8 md:px-10">
