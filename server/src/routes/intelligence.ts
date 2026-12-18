@@ -4,6 +4,10 @@ import { describeEngineReadiness, detectEngineIds, INTELLIGENCE_ENGINES } from "
 import { getDb } from "../config/db";
 import { projects, units, projectRegulatoryApprovals, inventoryPriceHistory, inventoryAvailabilityHistory } from "../db/schema";
 import { count, eq } from "drizzle-orm";
+import { aiChatLimiter } from "../middleware/security";
+import { INTELLIGENCE_ENGINES, buildEngineSystemContext } from "../services/intelligence/engineRegistry";
+import { GoogleGenAI } from "@google/genai";
+import { getGeminiKey } from "../services/geminiKey";
 
 const router = Router();
 
@@ -47,6 +51,66 @@ router.get("/engines", authenticate, requireRole("ADMIN", "DEVELOPER", "CP", "BU
  * Intent preview helps the client show which specialist engines will support
  * a question. It does not return private data or make an AI/provider call.
  */
+router.post("/advisor", authenticate, aiChatLimiter, async (req: AuthedRequest, res) => {
+  const schema = (await import("zod")).z.object({
+    message: (await import("zod")).z.string().trim().min(1).max(2000),
+    context: (await import("zod")).z.record((await import("zod")).z.string(), (await import("zod")).z.unknown()).optional(),
+  });
+  const parsed = schema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "message must contain 1–2000 characters." });
+
+  const message = parsed.data.message;
+  const engineIds = detectEngineIds(message);
+  const engines = INTELLIGENCE_ENGINES.filter((engine) => engineIds.includes(engine.id));
+  const { key } = getGeminiKey();
+  if (!key) return res.status(503).json({ error: "AI service is not configured." });
+
+  try {
+    const [projectCount] = await getDb().select({ value: count() }).from(projects);
+    const [unitCount] = await getDb().select({ value: count() }).from(units);
+    const [approvalCount] = await getDb().select({ value: count() }).from(projectRegulatoryApprovals);
+    const [priceHistoryCount] = await getDb().select({ value: count() }).from(inventoryPriceHistory);
+    const [availabilityHistoryCount] = await getDb().select({ value: count() }).from(inventoryAvailabilityHistory);
+    const summary = {
+      projects: Number(projectCount?.value ?? 0),
+      inventoryUnits: Number(unitCount?.value ?? 0),
+      approvalRecords: Number(approvalCount?.value ?? 0),
+      datedPriceEvents: Number(priceHistoryCount?.value ?? 0),
+      availabilityEvents: Number(availabilityHistoryCount?.value ?? 0),
+    };
+
+    const ai = new GoogleGenAI({ apiKey: key });
+    const model = process.env.ASK_AI_MODEL?.trim() && !/^gen-lang-client-/i.test(process.env.ASK_AI_MODEL.trim())
+      ? process.env.ASK_AI_MODEL.trim()
+      : "gemini-3.8-flash";
+    const response = await ai.models.generateContent({
+      model,
+      contents: message,
+      config: {
+        systemInstruction: `You are TRUVI AI Advisor, an Indian real-estate intelligence assistant. Be helpful, practical and source-aware. Never invent a property, price, RERA status, legal conclusion, transaction, market statistic, infrastructure announcement or investment return. Clearly distinguish user-provided assumptions, platform inventory and independent public evidence. Where live project-specific evidence is not supplied, say that the advisor can route the question but this endpoint has not retrieved project-specific evidence for it. Legal document review is not legal advice; investment scenarios are not guaranteed returns. Explain calculations and assumptions. Mirror the user's language.
+
+Matched specialist engines:
+${buildEngineSystemContext(engineIds)}
+
+Connected Truvi platform data coverage summary (aggregate counts only):
+${JSON.stringify(summary)}
+
+IMPORTANT: Counts indicate data existence, not validation or completeness. The platform inventory is not the entire market. Approval rows are not proof of legal title or a legal opinion. No individual buyer, lead or staff private records are available to this response. Never infer sensitive buyer attributes.`,
+        maxOutputTokens: 1200,
+      },
+    });
+    return res.json({
+      reply: response.text?.trim() || "I could not produce an answer. Please try again.",
+      engines: engines.map(({ id, name, status }) => ({ id, name, status })),
+      dataCoverage: summary,
+      limitations: ["This answer uses aggregate platform coverage, not a project-specific evidence retrieval.", "Confirm legal matters with an independent qualified professional.", "Forecasts and investment scenarios are not guaranteed outcomes."],
+    });
+  } catch (error) {
+    console.error("[TRUVI Intelligence Advisor] provider error", error instanceof Error ? error.message : "unknown error");
+    return res.status(503).json({ error: "TRUVI AI Advisor is temporarily unavailable. Please try again." });
+  }
+});
+
 router.post("/route-preview", authenticate, requireRole("ADMIN", "DEVELOPER", "CP", "BUYER", "AMBASSADOR", "VERIFIER", "EMPLOYEE"), (req: AuthedRequest, res) => {
   const message = typeof req.body?.message === "string" ? req.body.message.trim() : "";
   if (!message || message.length > 2000) {
