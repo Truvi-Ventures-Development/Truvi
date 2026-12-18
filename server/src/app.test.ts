@@ -50,6 +50,9 @@ describe("createApp production hosting", () => {
     const loginCsp = loginResponse.headers.get("content-security-policy") ?? "";
     expect(loginCsp).toContain("style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style");
     expect(loginCsp).toContain("script-src-attr 'none'");
+    const mapFrameSrc = loginCsp.split(";").find((directive) => directive.trim().startsWith("frame-src ")) ?? "";
+    expect(mapFrameSrc).toContain("https://maps.google.com");
+    expect(mapFrameSrc).toContain("https://www.google.com");
     expect(loginCsp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
 
     const missingAssetResponse = await fetch(
