@@ -14,6 +14,7 @@ import {
   Clock3,
   FileSpreadsheet,
   Flame,
+  Download,
   Headset,
   HelpCircle,
   Layers,
@@ -53,6 +54,23 @@ type Status =
 
 type Project = { _id: string; name: string; city: string; location: string };
 type Staff = { _id: string; name: string; role: string };
+
+type CsvImportHistoryRecord = {
+  _id: string;
+  filename: string;
+  fileSizeBytes: number;
+  totalRows: number;
+  inserted: number;
+  duplicates: number;
+  skipped: number;
+  attributed: number;
+  unassigned: number;
+  aiCallsRequested: boolean;
+  aiCallsQueued: number;
+  projectId: string | null;
+  createdAt: string;
+  uploadedByName: string | null;
+};
 
 type Lead = {
   _id: string;
@@ -594,6 +612,10 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
   const [csvProjectId, setCsvProjectId] = useState("");
   const [queueCsvAiCalls, setQueueCsvAiCalls] = useState(false);
   const [importingCsv, setImportingCsv] = useState(false);
+  const [showCsvHistory, setShowCsvHistory] = useState(false);
+  const [csvImports, setCsvImports] = useState<CsvImportHistoryRecord[]>([]);
+  const [loadingCsvImports, setLoadingCsvImports] = useState(false);
+  const [downloadingCsvId, setDownloadingCsvId] = useState<string | null>(null);
   const [showMetaConfigHelp, setShowMetaConfigHelp] = useState(false);
 
   // Bulk Selection & Action State
@@ -1043,6 +1065,38 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
     }
   }
 
+
+  async function loadCsvImportHistory(showError = false) {
+    setLoadingCsvImports(true);
+    try {
+      const response = await api.get("/buyer-crm/admin/csv-imports", { params: { limit: 50 } });
+      setCsvImports(response.data.imports ?? []);
+    } catch (error: any) {
+      if (showError) toast.error(error?.response?.data?.error || "Could not load CSV import history.");
+    } finally {
+      setLoadingCsvImports(false);
+    }
+  }
+
+  async function handleDownloadCsvImport(record: CsvImportHistoryRecord) {
+    setDownloadingCsvId(record._id);
+    try {
+      const response = await api.get(`/buyer-crm/admin/csv-imports/${record._id}/download`, { responseType: "blob" });
+      const blobUrl = window.URL.createObjectURL(response.data);
+      const anchor = document.createElement("a");
+      anchor.href = blobUrl;
+      anchor.download = record.filename || "truvi-leads.csv";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => window.URL.revokeObjectURL(blobUrl), 1000);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || "Could not download the original CSV file.");
+    } finally {
+      setDownloadingCsvId(null);
+    }
+  }
+
   async function handleCsvImport(e: React.FormEvent) {
     e.preventDefault();
     if (!csvFile) {
@@ -1059,7 +1113,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
       const res = await api.post("/buyer-crm/admin/import-leads-csv", formData, {
         headers: { "Content-Type": "multipart/form-data" },
       });
-      const { inserted, duplicates, totalRows, attributed = 0, unassigned = 0, aiCalls } = res.data;
+      const { inserted, duplicates, totalRows, attributed = 0, unassigned = 0, aiCalls, historySaved } = res.data;
       toast.success(
         `CSV import complete! Added ${inserted} leads; ${attributed} linked to projects and ${unassigned} left unassigned (${duplicates} duplicates out of ${totalRows} rows).`
       );
@@ -1080,7 +1134,9 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
       setCsvFile(null);
       setQueueCsvAiCalls(false);
       setShowCsvImport(false);
-      await Promise.all([loadLeads(), loadSetup()]);
+      await Promise.all([loadLeads(), loadSetup(), loadCsvImportHistory()]);
+      setShowCsvHistory(true);
+      if (historySaved === false) toast.error("Leads were imported, but the original CSV could not be saved to Import History.");
     } catch (err: any) {
       toast.error(err?.response?.data?.error || "Failed to import Meta CSV leads.");
     } finally {
@@ -1211,6 +1267,16 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
               <HelpCircle size={13} /> Fix Meta Sync & Setup Guide
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              setShowCsvHistory(true);
+              void loadCsvImportHistory(true);
+            }}
+            className="inline-flex items-center gap-1 rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/20"
+          >
+            <FileSpreadsheet size={13} /> CSV Import History
+          </button>
           <button
             type="button"
             onClick={() => setShowCsvImport(true)}
@@ -2653,6 +2719,107 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+
+      {/* Original CSV files and import outcomes (admin-only endpoints). */}
+      {showCsvHistory && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
+          <div className="w-full max-w-5xl max-h-[90vh] overflow-hidden rounded-2xl border border-white/10 bg-background shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 p-5">
+              <div>
+                <h2 className="flex items-center gap-2 text-lg font-semibold text-foreground">
+                  <FileSpreadsheet size={19} className="text-sky-400" /> CSV Import History
+                </h2>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Original uploaded files and import results. Files are available only to Truvi admins.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void loadCsvImportHistory(true)}
+                  disabled={loadingCsvImports}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/10 px-3 py-2 text-xs hover:bg-white/5 disabled:opacity-50"
+                >
+                  <RefreshCw size={13} className={loadingCsvImports ? "animate-spin" : ""} /> Refresh
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCsvHistory(false)}
+                  aria-label="Close CSV import history"
+                  className="rounded-full border border-white/10 p-1.5 hover:bg-white/10"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+            </div>
+            <div className="max-h-[calc(90vh-90px)] overflow-y-auto p-5">
+              <p className="mb-4 rounded-xl border border-sky-500/20 bg-sky-500/[0.04] p-3 text-[11px] leading-5 text-muted-foreground">
+                Imports made before CSV Import History was added are not listed because Truvi did not retain their original files. New uploads will be saved here.
+              </p>
+              {loadingCsvImports && !csvImports.length ? (
+                <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+                  <Loader2 size={16} className="animate-spin" /> Loading import history…
+                </div>
+              ) : csvImports.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-white/15 p-10 text-center">
+                  <FileSpreadsheet size={28} className="mx-auto mb-2 text-muted-foreground" />
+                  <p className="text-sm font-medium">No CSV uploads recorded yet</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Upload a CSV from Buyer CRM and it will appear here.</p>
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-xl border border-white/10">
+                  <table className="w-full min-w-[820px] text-left text-xs">
+                    <thead className="bg-white/[0.04] text-[10px] uppercase tracking-wide text-muted-foreground">
+                      <tr>
+                        <th className="px-3 py-3">File / Uploaded</th>
+                        <th className="px-3 py-3">Rows</th>
+                        <th className="px-3 py-3">Added</th>
+                        <th className="px-3 py-3">Duplicates</th>
+                        <th className="px-3 py-3">Skipped</th>
+                        <th className="px-3 py-3">AI calls</th>
+                        <th className="px-3 py-3 text-right">Original file</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/10">
+                      {csvImports.map((record) => (
+                        <tr key={record._id} className="align-middle">
+                          <td className="px-3 py-3">
+                            <p className="max-w-[250px] truncate font-semibold text-foreground" title={record.filename}>{record.filename}</p>
+                            <p className="mt-1 text-[10px] text-muted-foreground">
+                              {new Date(record.createdAt).toLocaleString("en-IN")} · {(record.fileSizeBytes / 1024).toFixed(1)} KB
+                            </p>
+                            {record.uploadedByName && <p className="mt-0.5 text-[10px] text-muted-foreground">By {record.uploadedByName}</p>}
+                          </td>
+                          <td className="px-3 py-3 tabular-nums">{record.totalRows}</td>
+                          <td className="px-3 py-3 font-semibold text-emerald-300 tabular-nums">{record.inserted}</td>
+                          <td className="px-3 py-3 tabular-nums">{record.duplicates}</td>
+                          <td className="px-3 py-3 tabular-nums">{record.skipped}</td>
+                          <td className="px-3 py-3 tabular-nums">
+                            {record.aiCallsRequested ? `${record.aiCallsQueued} queued` : "Not requested"}
+                          </td>
+                          <td className="px-3 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => void handleDownloadCsvImport(record)}
+                              disabled={downloadingCsvId === record._id}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-2 font-medium text-sky-300 hover:bg-sky-500/20 disabled:cursor-wait disabled:opacity-50"
+                            >
+                              {downloadingCsvId === record._id ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
+                              Download CSV
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <p className="mt-3 text-[10px] text-muted-foreground">Showing the latest {csvImports.length} imports (up to 50).</p>
+            </div>
           </div>
         </div>
       )}
