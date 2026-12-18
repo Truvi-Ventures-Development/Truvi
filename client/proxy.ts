@@ -72,7 +72,7 @@ function pageContentSecurityPolicy(requestUrl: string): string {
   const mediaOrigins = configuredHttpsOrigins(process.env.CSP_MEDIA_ORIGINS);
   const connectSources = [...new Set([
     "'self'", apiOrigin, websocketOrigin(pageOrigin), websocketOrigin(apiOrigin),
-    "https://maps.googleapis.com", "https://mapsresources-pa.googleapis.com", "https://maps.gstatic.com", "https://places.googleapis.com",
+    "https://maps.googleapis.com", "https://mapsresources-pa.googleapis.com", "https://maps.gstatic.com", "https://keyhole-pa.googleapis.com", "https://places.googleapis.com",
     "https://googleapis.l.google.com", "https://clients.l.google.com", "https://maps.l.google.com", "https://mt.l.google.com", "https://khm.l.google.com", "https://csi.gstatic.com",
     "https://api.razorpay.com", "https://checkout.razorpay.com",
     "https://accounts.google.com/gsi/",
