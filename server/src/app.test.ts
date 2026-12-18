@@ -50,6 +50,14 @@ describe("createApp production hosting", () => {
     const loginCsp = loginResponse.headers.get("content-security-policy") ?? "";
     expect(loginCsp).toContain("style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style");
     expect(loginCsp).toContain("script-src-attr 'none'");
+    const mapFrameSrc = loginCsp.split(";").find((directive) => directive.trim().startsWith("frame-src ")) ?? "";
+    expect(mapFrameSrc).toContain("https://maps.google.com");
+    expect(mapFrameSrc).toContain("https://www.google.com");
+    const mapConnectSrc = loginCsp.split(";").find((directive) => directive.trim().startsWith("connect-src ")) ?? "";
+    expect(mapConnectSrc).toContain("https://mapsresources-pa.googleapis.com");
+    expect(mapConnectSrc).toContain("https://keyhole-pa.googleapis.com");
+    const mapImageSrc = loginCsp.split(";").find((directive) => directive.trim().startsWith("img-src ")) ?? "";
+    expect(mapImageSrc).toContain("https://khm.google.com");
     expect(loginCsp).not.toMatch(/script-src[^;]*'unsafe-inline'/);
 
     const missingAssetResponse = await fetch(

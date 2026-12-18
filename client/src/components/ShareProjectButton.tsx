@@ -13,7 +13,7 @@ import { listedCompanyName } from "@/lib/projectCompany";
 
 /** Public presentation link for a listing. */
 export function shareUrl(project: Project): string {
-  return `${window.location.origin}/inventory/${project._id}/presentation`;
+  return `${window.location.origin}/projects/${project._id}/presentation`;
 }
 
 /** Buyer-friendly summary — headline facts only (no full spec sheet). */
@@ -21,6 +21,11 @@ function shareSummary(project: Project): string {
   const lines: string[] = [];
   lines.push(`🏡 *${project.name}*`);
   lines.push(`📍 ${project.location}, ${project.city}`);
+  const mapQuery = typeof project.lat === "number" && typeof project.lng === "number"
+    ? `${project.lat},${project.lng}`
+    : [project.name, project.location, project.city].filter(Boolean).join(", ");
+  lines.push(`🗺 Google Maps: https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`);
+  lines.push(`🚗 Directions: https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(mapQuery)}`);
 
   const companyName = listedCompanyName(project.developerId);
   if (companyName) lines.push(`🏗 Listed by ${companyName}`);

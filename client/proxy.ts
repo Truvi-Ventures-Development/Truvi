@@ -72,13 +72,21 @@ function pageContentSecurityPolicy(requestUrl: string): string {
   const mediaOrigins = configuredHttpsOrigins(process.env.CSP_MEDIA_ORIGINS);
   const connectSources = [...new Set([
     "'self'", apiOrigin, websocketOrigin(pageOrigin), websocketOrigin(apiOrigin),
-    "https://maps.googleapis.com", "https://maps.gstatic.com", "https://places.googleapis.com",
+    "https://maps.googleapis.com", "https://mapsresources-pa.googleapis.com", "https://maps.gstatic.com", "https://keyhole-pa.googleapis.com", "https://places.googleapis.com",
+    "https://googleapis.l.google.com", "https://clients.l.google.com", "https://maps.l.google.com", "https://mt.l.google.com", "https://khm.l.google.com", "https://csi.gstatic.com",
     "https://api.razorpay.com", "https://checkout.razorpay.com",
     "https://accounts.google.com/gsi/",
   ])];
   const imageSources = [...new Set([
     "'self'", "data:", "blob:", apiOrigin, ...mediaOrigins,
-    "https://maps.googleapis.com", "https://maps.gstatic.com",
+    "https://maps.googleapis.com", "https://mapsresources-pa.googleapis.com", "https://maps.gstatic.com", "https://keyhole-pa.googleapis.com",
+    "https://khmdb0.google.com", "https://khmdb0.googleapis.com", "https://khmdb1.google.com", "https://khmdb1.googleapis.com",
+    "https://khm.google.com", "https://khm.googleapis.com", "https://khm0.google.com", "https://khm0.googleapis.com", "https://khm1.google.com", "https://khm1.googleapis.com",
+    "https://khms0.google.com", "https://khms0.googleapis.com", "https://khms1.google.com", "https://khms1.googleapis.com",
+    "https://khms2.google.com", "https://khms2.googleapis.com", "https://khms3.google.com", "https://khms3.googleapis.com",
+    "https://geo0.ggpht.com", "https://geo1.ggpht.com", "https://geo2.ggpht.com", "https://geo3.ggpht.com",
+    "https://lh3.ggpht.com", "https://lh4.ggpht.com", "https://lh5.ggpht.com", "https://lh6.ggpht.com",
+    "https://lh3.googleusercontent.com", "https://lh4.googleusercontent.com", "https://lh5.googleusercontent.com", "https://lh6.googleusercontent.com",
     "https://server.arcgisonline.com", "https://*.basemaps.cartocdn.com",
   ])];
   const mediaSources = [...new Set(["'self'", "data:", "blob:", apiOrigin, ...mediaOrigins])];
@@ -93,12 +101,12 @@ function pageContentSecurityPolicy(requestUrl: string): string {
     // GIS injects a temporary inline DOM button while its account-aware iframe
     // loads. Permit those inline styles, otherwise the fallback logo/text can
     // render at its raw SVG size under production CSP.
-    "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
+    "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style https://fonts.googleapis.com",
     "style-src-attr 'unsafe-inline'",
     "img-src " + imageSources.join(" "),
-    "font-src 'self' data:",
+    "font-src 'self' data: https://fonts.gstatic.com",
     "connect-src " + connectSources.join(" "),
-    "frame-src 'self' https://checkout.razorpay.com https://api.razorpay.com https://accounts.google.com/gsi/",
+    "frame-src 'self' https://checkout.razorpay.com https://api.razorpay.com https://accounts.google.com/gsi/ https://maps.google.com https://www.google.com",
     "media-src " + mediaSources.join(" "),
     "worker-src 'self' blob:",
     "upgrade-insecure-requests",

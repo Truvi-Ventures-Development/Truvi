@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { formatCompactINR, formatINR } from "@/lib/utils";
 import { PROJECT_TYPE_LABELS, categoryLabel } from "@/lib/assetCategories";
 import ListingIntelligence from "@/components/ListingIntelligence";
+import ProjectLocationMap from "@/components/ProjectLocationMap";
 import ProjectPdfDownloadButton from "@/components/ProjectPdfDownloadButton";
 import type { Project, ProjectAsset } from "@/types";
 import SoldOutBadge from "@/components/SoldOutBadge";
@@ -658,11 +659,7 @@ export default function ProjectLandingPage() {
           <section className="mt-16">
             <SectionHeading eyebrow="Location" title="Location & Connectivity" sub={`${project.location}, ${project.city}`} />
             <div className="grid gap-5 lg:grid-cols-2">
-              {hasMap && (
-                <div className="overflow-hidden rounded-3xl border border-white/10">
-                  <iframe title="Project location" className="h-72 w-full lg:h-full" loading="lazy" referrerPolicy="no-referrer-when-downgrade" src={`https://maps.google.com/maps?q=${project.lat},${project.lng}&z=14&output=embed`} />
-                </div>
-              )}
+              {hasMap && <ProjectLocationMap project={project} />}
               <div className="space-y-3">
                 {info?.connectivityNotes && (
                   <div className="rounded-2xl border border-white/10 bg-white/[0.02] p-5">
