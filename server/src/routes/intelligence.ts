@@ -11,6 +11,8 @@ import { getGeminiKey } from "../services/geminiKey";
 import { retrieveContext } from "../services/askTruviService";
 import { DATA_CATEGORIES, CATEGORY_TABLES, verificationResults, fraudFlags } from "../db/verificationSchema";
 import { inventoryPriceHistory, inventoryAvailabilityHistory } from "../db/schema";
+import { DATA_CATEGORIES, CATEGORY_TABLES, verificationResults, fraudFlags } from "../db/verificationSchema";
+import { inventoryPriceHistory, inventoryAvailabilityHistory } from "../db/schema";
 
 const router = Router();
 
