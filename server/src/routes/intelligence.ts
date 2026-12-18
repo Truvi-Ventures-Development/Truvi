@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { authenticate, AuthedRequest, requireRole } from "../middleware/auth";
-import { describeEngineReadiness, detectEngineIds } from "../services/intelligence/engineRegistry";
+import { describeEngineReadiness, detectEngineIds, INTELLIGENCE_ENGINES } from "../services/intelligence/engineRegistry";
 import { getDb } from "../config/db";
 import { projects, units, projectRegulatoryApprovals, inventoryPriceHistory, inventoryAvailabilityHistory } from "../db/schema";
 import { count, eq } from "drizzle-orm";
