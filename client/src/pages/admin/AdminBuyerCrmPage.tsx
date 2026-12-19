@@ -252,9 +252,9 @@ type CallTranscriptMessage = { speaker: "AI" | "User" | "Transcript"; text: stri
  * provider transcript verbatim rather than guessing who said each sentence.
  */
 function parseCallTranscript(value: string): CallTranscriptMessage[] {
-  const lines = value.replace(/\\r/g, "").split("\\n");
+  const lines = value.replace(/\r/g, "").split("\n");
   const messages: CallTranscriptMessage[] = [];
-  const speakerLine = /^\\s*(assistant|ai|agent|bot|user|customer|caller|buyer)\\s*[:：]\\s*(.*)$/i;
+  const speakerLine = /^\s*(assistant|ai|agent|bot|user|customer|caller|buyer)\s*[:：]\s*(.*)$/i;
   let current: CallTranscriptMessage | null = null;
   let preface = "";
   let hasSpeakerLabels = false;
@@ -270,9 +270,9 @@ function parseCallTranscript(value: string): CallTranscriptMessage[] {
         text: match[2].trim(),
       };
     } else if (current) {
-      current.text += current.text ? `\\n${line}` : line;
+      current.text += current.text ? `\n${line}` : line;
     } else if (line.trim()) {
-      preface += preface ? `\\n${line}` : line;
+      preface += preface ? `\n${line}` : line;
     }
   }
 
@@ -286,7 +286,7 @@ function downloadCallTranscript(call: CallDetail): void {
   if (!call.transcript?.trim()) return;
   const messages = parseCallTranscript(call.transcript);
   const transcriptText = messages.length
-    ? messages.map((message) => `${message.speaker}:\\n${message.text}`).join("\\n\\n")
+    ? messages.map((message) => `${message.speaker}:\n${message.text}`).join("\n\n")
     : call.transcript;
   const content = [
     "Truvi AI Call Transcript",
@@ -294,7 +294,7 @@ function downloadCallTranscript(call: CallDetail): void {
     call.aiSummary ? `AI Summary: ${call.aiSummary}` : null,
     "",
     transcriptText,
-  ].filter((line): line is string => line !== null).join("\\n");
+  ].filter((line): line is string => line !== null).join("\n");
   const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
