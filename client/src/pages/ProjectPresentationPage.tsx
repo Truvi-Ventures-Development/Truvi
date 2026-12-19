@@ -25,7 +25,6 @@ import type { Project, ProjectAsset } from "@/types";
 import SoldOutBadge from "@/components/SoldOutBadge";
 import AddLeadModal, { type SiteVisitDraft } from "@/components/leads/AddLeadModal";
 import { formatProjectLocation } from "@/lib/projectLocation";
-import { getMarketAvailabilityDisplay } from "@/lib/marketAvailability";
 
 function fmtDate(v?: string | null): string | null {
   if (!v) return null;
@@ -43,8 +42,6 @@ interface PresentationUnit {
   areaSqft: number;
   price: number;
   status: "AVAILABLE" | "LOCKED" | "RESERVED" | "SOLD";
-  marketAvailabilityStatus: string;
-  lastAvailabilityConfirmedAt: string | null;
   propertyDetails?: Record<string, unknown>;
   assets?: ProjectAsset[];
 }
@@ -64,6 +61,13 @@ interface UnitSummary {
   available: number;
   byType: Record<string, number>;
 }
+
+const UNIT_STATUS_META: Record<PresentationUnit["status"], { label: string; cls: string }> = {
+  AVAILABLE: { label: "Available", cls: "bg-green-900/40 text-green-300 border-green-700/60" },
+  LOCKED: { label: "On hold", cls: "bg-amber-900/40 text-amber-300 border-amber-700/60" },
+  RESERVED: { label: "Reserved", cls: "bg-sky-900/40 text-sky-300 border-sky-700/60" },
+  SOLD: { label: "SOLD OUT", cls: "bg-red-600/90 text-white border-red-300/50" },
+};
 
 function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
@@ -744,7 +748,7 @@ export default function ProjectPresentationPage() {
               </thead>
               <tbody>
                 {units.map((u) => {
-                  const meta = getMarketAvailabilityDisplay(u);
+                  const meta = UNIT_STATUS_META[u.status];
                   return (
                     <tr key={u._id} className="border-b border-white/5 last:border-0">
                       <td className="px-4 py-3 font-medium text-white">{u.unitNumber}</td>
@@ -752,7 +756,7 @@ export default function ProjectPresentationPage() {
                       <td className="px-4 py-3 text-foreground/90">{u.areaSqft.toLocaleString("en-IN")}</td>
                       <td className="px-4 py-3 text-foreground/90">{formatINR(u.price)}</td>
                       <td className="px-4 py-3">
-                        <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${meta.className}`}>
+                        <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${meta.cls}`}>
                           {meta.label}
                         </span>
                       </td>
