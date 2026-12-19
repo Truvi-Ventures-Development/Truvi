@@ -7,7 +7,9 @@ export type MarketAvailabilitySnapshot = {
 
 export function isMarketAvailabilityFresh(unit: MarketAvailabilitySnapshot): boolean {
   if (unit.marketAvailabilityStatus !== "AVAILABLE" || !unit.lastAvailabilityConfirmedAt) return false;
-  const confirmedAt = new Date(unit.lastAvailabilityConfirmedAt).getTime();
+  const confirmedAt = unit.lastAvailabilityConfirmedAt instanceof Date
+    ? unit.lastAvailabilityConfirmedAt.getTime()
+    : new Date(unit.lastAvailabilityConfirmedAt).getTime();
   return Number.isFinite(confirmedAt) && Date.now() - confirmedAt <= AVAILABILITY_CONFIRMATION_FRESHNESS_MS;
 }
 
