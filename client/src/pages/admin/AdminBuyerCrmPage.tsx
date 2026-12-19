@@ -2728,7 +2728,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
 
       {/* Original CSV files and import outcomes (admin-only endpoints). */}
       {showCsvHistory && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
           <div className="w-full max-w-5xl max-h-[90vh] overflow-hidden rounded-2xl border border-white/10 bg-background shadow-2xl">
             <div className="flex items-start justify-between gap-3 border-b border-white/10 p-5">
               <div>
