@@ -303,7 +303,7 @@ function downloadCallTranscript(call: CallDetail): void {
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 const fieldClass = "w-full rounded-xl border border-white/10 bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-sky-400";
@@ -413,6 +413,10 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
   const [aiQueueingLeadId, setAiQueueingLeadId] = useState<string | null>(null);
   const [callDetail, setCallDetail] = useState<CallDetail | null>(null);
   const [callDetailLoadingId, setCallDetailLoadingId] = useState<string | null>(null);
+  const callTranscriptMessages = useMemo(
+    () => callDetail?.transcript ? parseCallTranscript(callDetail.transcript) : [],
+    [callDetail?.transcript],
+  );
   const [callLoading, setCallLoading] = useState(false);
   const [callStatus, setCallStatus] = useState("");
   const [callFrom, setCallFrom] = useState("");
@@ -2430,9 +2434,9 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                 <p className="whitespace-pre-wrap text-sm text-muted-foreground">{callDetail.aiSummary || "AI summary is not available yet. Refresh after Bolna marks the call completed."}</p>
               </div>
               {callDetail.transcript?.trim() ? (
-                parseCallTranscript(callDetail.transcript).length > 0 ? (
+                callTranscriptMessages.length > 0 ? (
                   <div className="max-h-[30rem] space-y-3 overflow-y-auto rounded-xl border border-white/10 bg-black/20 p-3">
-                    {parseCallTranscript(callDetail.transcript).map((message, index) => (
+                    {callTranscriptMessages.map((message, index) => (
                       <div key={index} className={`flex ${message.speaker === "AI" ? "justify-end" : "justify-start"}`}>
                         <div className={`max-w-[92%] rounded-xl border p-3 ${message.speaker === "AI" ? "border-violet-400/20 bg-violet-400/10" : message.speaker === "User" ? "border-sky-400/20 bg-sky-400/10" : "border-white/10 bg-white/[0.03]"}`}>
                           <p className={`mb-1 text-[10px] font-bold uppercase tracking-wide ${message.speaker === "AI" ? "text-violet-300" : message.speaker === "User" ? "text-sky-300" : "text-muted-foreground"}`}>{message.speaker}</p>
