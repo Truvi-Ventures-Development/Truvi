@@ -193,6 +193,8 @@ router.get("/:id", async (req: AuthedRequest, res) => {
       areaSqft: units.areaSqft,
       price: units.price,
       status: units.status,
+      marketAvailabilityStatus: units.marketAvailabilityStatus,
+      lastAvailabilityConfirmedAt: units.lastAvailabilityConfirmedAt,
       propertyDetails: units.propertyDetails,
     })
     .from(units)
@@ -216,11 +218,17 @@ router.get("/:id", async (req: AuthedRequest, res) => {
     unitAssetsById.set(String(asset.unitId), [...(unitAssetsById.get(String(asset.unitId)) ?? []), asset]);
   }
   const byType: Record<string, number> = {};
+  const availabilityFreshnessMs = 30 * 24 * 60 * 60 * 1000;
   let available = 0;
   let maxUnitNo = 0;
   for (const u of unitRows) {
     byType[u.type] = (byType[u.type] ?? 0) + 1;
-    if (u.status === "AVAILABLE") available += 1;
+    const confirmedAt = u.lastAvailabilityConfirmedAt?.getTime() ?? Number.NaN;
+    if (
+      u.marketAvailabilityStatus === "AVAILABLE" &&
+      Number.isFinite(confirmedAt) &&
+      Date.now() - confirmedAt <= availabilityFreshnessMs
+    ) available += 1;
     const m = String(u.unitNumber ?? "").match(/\d+/);
     const n = m ? parseInt(m[0], 10) : 0;
     if (n > maxUnitNo) maxUnitNo = n;

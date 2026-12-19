@@ -19,6 +19,7 @@ import ProjectLocationMap from "@/components/ProjectLocationMap";
 import ProjectPdfDownloadButton from "@/components/ProjectPdfDownloadButton";
 import type { Project, ProjectAsset } from "@/types";
 import SoldOutBadge from "@/components/SoldOutBadge";
+import { getMarketAvailabilityDisplay } from "@/lib/marketAvailability";
 
 /* ─────────────────────────────────────────────────────────────────────────
    Truvi Ventures — High-conversion Project Landing Page (public, /projects/:id)
@@ -47,6 +48,8 @@ interface PresentationUnit {
   areaSqft: number;
   price: number;
   status: "AVAILABLE" | "LOCKED" | "RESERVED" | "SOLD";
+  marketAvailabilityStatus: string;
+  lastAvailabilityConfirmedAt: string | null;
 }
 interface UnitSummary {
   total: number;
@@ -726,9 +729,10 @@ export default function ProjectLandingPage() {
                       <td className="px-4 py-3 text-white/80">{u.areaSqft?.toLocaleString("en-IN")}</td>
                       <td className="px-4 py-3 text-white/80">{u.price ? formatCompactINR(u.price) : "On request"}</td>
                       <td className="px-4 py-3">
-                        <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${u.status === "AVAILABLE" ? "border-emerald-700/60 bg-emerald-900/40 text-emerald-300" : u.status === "SOLD" ? "border-white/15 bg-white/10 text-white/50" : "border-amber-700/60 bg-amber-900/40 text-amber-300"}`}>
-                          {u.status === "AVAILABLE" ? "Available" : u.status === "SOLD" ? "SOLD OUT" : u.status === "RESERVED" ? "Reserved" : "On hold"}
-                        </span>
+                        {(() => {
+                          const availability = getMarketAvailabilityDisplay(u);
+                          return <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-medium ${availability.className}`}>{availability.label}</span>;
+                        })()}
                       </td>
                     </tr>
                   ))}
