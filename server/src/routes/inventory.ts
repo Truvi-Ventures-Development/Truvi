@@ -119,7 +119,7 @@ router.get("/", async (_req, res) => {
     ) ? availabilityConfirmedAt : existing.lastAvailabilityConfirmedAt;
     statsById.set(id, {
       unitCount: existing.unitCount + 1,
-      available: existing.available + (availabilityIsFresh ? 1 : 0),
+      available: existing.available + (unit.status === "AVAILABLE" ? 1 : 0),
       unverifiedAvailability: existing.unverifiedAvailability + (availabilityNeedsReview ? 1 : 0),
       lastAvailabilityConfirmedAt: latestAvailabilityAt,
       maxUnitNo: num > existing.maxUnitNo ? num : existing.maxUnitNo,
