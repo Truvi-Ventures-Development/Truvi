@@ -2604,12 +2604,17 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
       )}
 
       {/* Meta Leads CSV Import Modal Dialog */}
-      {showCsvImport && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xl rounded-2xl border border-white/10 bg-background p-6 shadow-2xl">
-            <div className="flex items-start justify-between border-b border-white/10 pb-4">
+      {showCsvImport && createPortal(
+        <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/70 p-3 backdrop-blur-sm sm:p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="csv-import-modal-title"
+            className="my-auto flex max-h-[calc(100dvh-1.5rem)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-background p-4 shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:p-6"
+          >
+            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-white/10 pb-4">
               <div>
-                <h2 className="text-lg font-semibold flex items-center gap-2">
+                <h2 id="csv-import-modal-title" className="text-lg font-semibold flex items-center gap-2">
                   <FileSpreadsheet size={18} className="text-purple-400" />
                   Import Historical Meta Leads (CSV)
                 </h2>
@@ -2629,7 +2634,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
               </button>
             </div>
 
-            <form onSubmit={(e) => void handleCsvImport(e)} className="mt-5 space-y-4">
+            <form onSubmit={(e) => void handleCsvImport(e)} className="mt-5 min-h-0 space-y-4 overflow-y-auto overscroll-contain pr-1">
               <div>
                 <label className="block text-xs font-medium text-muted-foreground mb-1">
                   Meta Leads CSV File *
@@ -2722,13 +2727,14 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
 
       {/* Original CSV files and import outcomes (admin-only endpoints). */}
-      {showCsvHistory && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-3 backdrop-blur-sm">
+      {showCsvHistory && createPortal(
+        <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/75 p-3 backdrop-blur-sm">
           <div className="w-full max-w-5xl max-h-[90vh] overflow-hidden rounded-2xl border border-white/10 bg-background shadow-2xl">
             <div className="flex items-start justify-between gap-3 border-b border-white/10 p-5">
               <div>
@@ -2823,7 +2829,8 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
               <p className="mt-3 text-[10px] text-muted-foreground">Showing the latest {csvImports.length} imports (up to 50).</p>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
 
       {/* Meta Configuration & Sync Help Modal */}
