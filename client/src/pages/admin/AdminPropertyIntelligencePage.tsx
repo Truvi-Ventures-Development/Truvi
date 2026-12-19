@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api";
+import { getMarketAvailabilityDisplay, isMarketAvailabilityFresh } from "@/lib/marketAvailability";
 import { toast } from "sonner";
 import { Activity, Building2, CheckCircle2, ClipboardList, Layers3, Loader2, MapPinned, Plus, RefreshCw, ShieldCheck, Warehouse } from "lucide-react";
 
@@ -201,10 +202,13 @@ export default function AdminPropertyIntelligencePage() {
       const nextStatus = statusDrafts[unit._id] ?? unit.marketAvailabilityStatus;
       const salePrice = priceDrafts[unit._id]?.trim() ? Number(priceDrafts[unit._id]) : undefined;
       const monthlyRent = rentDrafts[unit._id]?.trim() ? Number(rentDrafts[unit._id]) : undefined;
-      if (nextStatus !== unit.marketAvailabilityStatus) {
+      const needsAvailabilityReconfirmation = nextStatus === "AVAILABLE" && !isMarketAvailabilityFresh(unit);
+      if (nextStatus !== unit.marketAvailabilityStatus || needsAvailabilityReconfirmation) {
         requests.push(api.patch("/property-intelligence/inventory/" + unit._id + "/availability", {
           status: nextStatus,
-          reason: "Availability refreshed from TRUVI Admin Property Intelligence.",
+          reason: needsAvailabilityReconfirmation
+            ? "Availability reconfirmed from TRUVI Admin Property Intelligence."
+            : "Availability refreshed from TRUVI Admin Property Intelligence.",
         }));
       }
       if ((salePrice !== undefined && salePrice !== unit.price) || (monthlyRent !== undefined && monthlyRent !== (unit.monthlyRent ?? undefined))) {
@@ -312,20 +316,23 @@ export default function AdminPropertyIntelligencePage() {
 
           <section className={panelClass}>
             <div className="flex items-center gap-2"><Activity size={17} className="text-sky-300"/><h3 className="font-semibold">Inventory summary</h3></div>
-            <div className="mt-3 grid grid-cols-2 gap-3"><div className="rounded-xl border border-white/10 p-3"><p className="text-2xl font-semibold">{structure.inventory.length}</p><p className="text-xs text-muted-foreground">Units loaded</p></div><div className="rounded-xl border border-white/10 p-3"><p className="text-2xl font-semibold">{structure.inventory.filter((unit) => unit.marketAvailabilityStatus === "AVAILABLE").length}</p><p className="text-xs text-muted-foreground">Market available</p></div></div>
+            <div className="mt-3 grid grid-cols-2 gap-3"><div className="rounded-xl border border-white/10 p-3"><p className="text-2xl font-semibold">{structure.inventory.length}</p><p className="text-xs text-muted-foreground">Units loaded</p></div><div className="rounded-xl border border-white/10 p-3"><p className="text-2xl font-semibold">{structure.inventory.filter((unit) => isMarketAvailabilityFresh(unit)).length}</p><p className="text-xs text-muted-foreground">Available (confirmed in 30 days)</p></div></div>
           </section>
         </div>
       ) : tab === "INVENTORY" ? (
         <section className={panelClass}>
           <div className="flex items-center gap-2"><Warehouse size={17} className="text-sky-300"/><h3 className="font-semibold">Availability and price confirmation</h3></div>
-          <p className="mt-1 text-xs text-muted-foreground">Market availability is separate from existing booking locks. Old inventory defaults to UNVERIFIED until confirmed by an authorised user.</p>
-          <div className="mt-4 space-y-3">{structure.inventory.map((unit) => <div key={unit._id} className="grid gap-3 rounded-xl border border-white/10 p-3 lg:grid-cols-[1fr_180px_150px_150px_auto] lg:items-end">
-            <div><p className="text-sm font-semibold">{unit.unitNumber} · {unit.type}</p><p className="mt-1 text-xs text-muted-foreground">{unit.areaSqft} sq ft · ₹{Number(unit.price || 0).toLocaleString("en-IN")}</p><p className="mt-1 text-[10px] text-muted-foreground">Last confirmed: {unit.lastAvailabilityConfirmedAt ? new Date(unit.lastAvailabilityConfirmedAt).toLocaleString("en-IN") : "Never"}</p></div>
+          <p className="mt-1 text-xs text-muted-foreground">Only units marked AVAILABLE and confirmed within the last 30 days count on public project cards. Select AVAILABLE and click Save to confirm or reconfirm it; saving an already-AVAILABLE unit refreshes its confirmation date.</p>
+          <div className="mt-4 space-y-3">{structure.inventory.map((unit) => {
+            const availability = getMarketAvailabilityDisplay(unit);
+            return <div key={unit._id} className="grid gap-3 rounded-xl border border-white/10 p-3 lg:grid-cols-[1fr_180px_150px_150px_auto] lg:items-end">
+            <div><p className="text-sm font-semibold">{unit.unitNumber} · {unit.type}</p><p className="mt-1 text-xs text-muted-foreground">{unit.areaSqft} sq ft · ₹{Number(unit.price || 0).toLocaleString("en-IN")}</p><p className="mt-1 text-[10px] text-muted-foreground">Last confirmed: {unit.lastAvailabilityConfirmedAt ? new Date(unit.lastAvailabilityConfirmedAt).toLocaleString("en-IN") : "Never"}</p><span className={`mt-1 inline-flex rounded-full border px-2 py-0.5 text-[10px] ${availability.className}`}>{availability.label}</span></div>
             <label className="text-[11px] text-muted-foreground">Availability<select className={inputClass} value={statusDrafts[unit._id] ?? "UNVERIFIED"} onChange={(e) => setStatusDrafts((current) => ({ ...current, [unit._id]: e.target.value }))}>{statuses.map((status) => <option key={status}>{status}</option>)}</select></label>
             <label className="text-[11px] text-muted-foreground">Sale price (₹)<input className={inputClass} type="number" min="0" value={priceDrafts[unit._id] ?? ""} onChange={(e) => setPriceDrafts((current) => ({ ...current, [unit._id]: e.target.value }))}/></label>
             <label className="text-[11px] text-muted-foreground">Monthly rent (₹)<input className={inputClass} type="number" min="0" value={rentDrafts[unit._id] ?? ""} onChange={(e) => setRentDrafts((current) => ({ ...current, [unit._id]: e.target.value }))}/></label>
-            <button className={buttonClass} disabled={savingUnitId === unit._id} onClick={() => void saveInventory(unit)}>{savingUnitId === unit._id ? <Loader2 size={14} className="animate-spin"/> : <CheckCircle2 size={14}/>} Save</button>
-          </div>)}
+            <button className={buttonClass} disabled={savingUnitId === unit._id} onClick={() => void saveInventory(unit)}>{savingUnitId === unit._id ? <Loader2 size={14} className="animate-spin"/> : <CheckCircle2 size={14}/>} {unit.marketAvailabilityStatus === "AVAILABLE" && !isMarketAvailabilityFresh(unit) ? "Confirm & Save" : "Save"}</button>
+            </div>;
+          })}
           {!structure.inventory.length && <p className="text-sm text-muted-foreground">No unit-level inventory rows exist for this project yet.</p>}</div>
         </section>
       ) : tab === "ACCESS" ? (
