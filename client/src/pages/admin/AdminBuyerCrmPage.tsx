@@ -244,6 +244,68 @@ const dateTimeInputValue = (value: string | null) => {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 };
 
+type CallTranscriptMessage = { speaker: "AI" | "User" | "Transcript"; text: string };
+
+/**
+ * Bolna returns the transcript as text. When its text contains speaker-prefixed
+ * lines, present those turns as an AI/User conversation. Otherwise keep the
+ * provider transcript verbatim rather than guessing who said each sentence.
+ */
+function parseCallTranscript(value: string): CallTranscriptMessage[] {
+  const lines = value.replace(/\r/g, "").split("\n");
+  const messages: CallTranscriptMessage[] = [];
+  const speakerLine = /^\s*(assistant|ai|agent|bot|user|customer|caller|buyer)\s*[:：]\s*(.*)$/i;
+  let current: CallTranscriptMessage | null = null;
+  let preface = "";
+  let hasSpeakerLabels = false;
+
+  for (const line of lines) {
+    const match = line.match(speakerLine);
+    if (match) {
+      hasSpeakerLabels = true;
+      if (current) messages.push(current);
+      const role = match[1].toLowerCase();
+      current = {
+        speaker: ["assistant", "ai", "agent", "bot"].includes(role) ? "AI" : "User",
+        text: match[2].trim(),
+      };
+    } else if (current) {
+      current.text += current.text ? `\n${line}` : line;
+    } else if (line.trim()) {
+      preface += preface ? `\n${line}` : line;
+    }
+  }
+
+  if (!hasSpeakerLabels) return [];
+  if (preface.trim()) messages.unshift({ speaker: "Transcript", text: preface.trim() });
+  if (current) messages.push(current);
+  return messages.filter((message) => message.text.trim());
+}
+
+function downloadCallTranscript(call: CallDetail): void {
+  if (!call.transcript?.trim()) return;
+  const messages = parseCallTranscript(call.transcript);
+  const transcriptText = messages.length
+    ? messages.map((message) => `${message.speaker}:\n${message.text}`).join("\n\n")
+    : call.transcript;
+  const content = [
+    "Truvi AI Call Transcript",
+    `Call ID: ${call.id}`,
+    call.aiSummary ? `AI Summary: ${call.aiSummary}` : null,
+    "",
+    transcriptText,
+  ].filter((line): line is string => line !== null).join("\n");
+  const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `truvi-call-transcript-${call.id.replace(/[^a-zA-Z0-9_-]/g, "")}.txt`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 const fieldClass = "w-full rounded-xl border border-white/10 bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-sky-400";
 const panelClass = "rounded-2xl border border-white/10 bg-card";
 
@@ -351,6 +413,10 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
   const [aiQueueingLeadId, setAiQueueingLeadId] = useState<string | null>(null);
   const [callDetail, setCallDetail] = useState<CallDetail | null>(null);
   const [callDetailLoadingId, setCallDetailLoadingId] = useState<string | null>(null);
+  const callTranscriptMessages = useMemo(
+    () => callDetail?.transcript ? parseCallTranscript(callDetail.transcript) : [],
+    [callDetail?.transcript],
+  );
   const [callLoading, setCallLoading] = useState(false);
   const [callStatus, setCallStatus] = useState("");
   const [callFrom, setCallFrom] = useState("");
@@ -2326,6 +2392,16 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                                   : "Unavailable"}
                           </span>
                         )}
+                        {c.hasTranscript && (
+                          <button
+                            type="button"
+                            onClick={() => void loadCallDetail(c.id)}
+                            disabled={callDetailLoadingId === c.id}
+                            className="mt-2 block text-xs font-medium text-sky-300 hover:text-sky-200 disabled:opacity-50"
+                          >
+                            {callDetailLoadingId === c.id ? "Loading text…" : "View text"}
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -2335,12 +2411,46 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
           </div>
           {callDetail && (
             <section className={`${panelClass} space-y-3 p-4`}>
-              <div className="flex items-center justify-between gap-3">
-                <h3 className="text-sm font-semibold">AI call notes & transcript</h3>
-                <button type="button" onClick={() => setCallDetail(null)} className="rounded-lg border border-white/10 px-2.5 py-1 text-xs hover:bg-white/5">Close</button>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold">AI call notes & full transcript</h3>
+                  <p className="mt-1 text-[11px] text-muted-foreground">Conversation text returned by Bolna for this call.</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {callDetail.transcript?.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => downloadCallTranscript(callDetail)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-sky-500/25 bg-sky-500/10 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/20"
+                    >
+                      <Download size={13} /> Download transcript (.txt)
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setCallDetail(null)} className="rounded-lg border border-white/10 px-2.5 py-1.5 text-xs hover:bg-white/5">Close</button>
+                </div>
               </div>
-              <p className="text-sm text-muted-foreground">{callDetail.aiSummary || "AI summary is not available yet. Refresh after Bolna marks the call completed."}</p>
-              <pre className="max-h-80 overflow-auto whitespace-pre-wrap rounded-xl border border-white/10 bg-black/20 p-3 text-xs leading-relaxed text-muted-foreground">{callDetail.transcript || "Transcript is not available yet. It is saved after Bolna finalizes the execution."}</pre>
+              <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
+                <p className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">AI summary</p>
+                <p className="whitespace-pre-wrap text-sm text-muted-foreground">{callDetail.aiSummary || "AI summary is not available yet. Refresh after Bolna marks the call completed."}</p>
+              </div>
+              {callDetail.transcript?.trim() ? (
+                callTranscriptMessages.length > 0 ? (
+                  <div className="max-h-[30rem] space-y-3 overflow-y-auto rounded-xl border border-white/10 bg-black/20 p-3">
+                    {callTranscriptMessages.map((message, index) => (
+                      <div key={index} className={`flex ${message.speaker === "AI" ? "justify-end" : "justify-start"}`}>
+                        <div className={`max-w-[92%] rounded-xl border p-3 ${message.speaker === "AI" ? "border-violet-400/20 bg-violet-400/10" : message.speaker === "User" ? "border-sky-400/20 bg-sky-400/10" : "border-white/10 bg-white/[0.03]"}`}>
+                          <p className={`mb-1 text-[10px] font-bold uppercase tracking-wide ${message.speaker === "AI" ? "text-violet-300" : message.speaker === "User" ? "text-sky-300" : "text-muted-foreground"}`}>{message.speaker}</p>
+                          <p className="whitespace-pre-wrap text-xs leading-relaxed text-foreground">{message.text}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <pre className="max-h-[30rem] overflow-auto whitespace-pre-wrap rounded-xl border border-white/10 bg-black/20 p-3 text-xs leading-relaxed text-muted-foreground">{callDetail.transcript}</pre>
+                )
+              ) : (
+                <p className="rounded-xl border border-dashed border-white/10 p-4 text-xs text-muted-foreground">Transcript is not available yet. It is saved after Bolna finalizes the execution.</p>
+              )}
               {callDetail.extractedData && Object.keys(callDetail.extractedData).length > 0 && (
                 <details className="text-xs">
                   <summary className="cursor-pointer text-sky-300">Structured call answers</summary>
