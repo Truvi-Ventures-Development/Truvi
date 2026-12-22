@@ -23,7 +23,9 @@ import { createNotifications } from "./notificationService";
 import { PRIVATE_UPLOAD_DIR } from "./privateFiles";
 
 const TIME_ZONE = "Asia/Kolkata";
+const DEFAULT_MAX_CALL_ATTEMPTS = 3;
 const RETRY_DELAY_MS = 2 * 60 * 60 * 1000;
+const TRANSIENT_FAILURE_RETRY_DELAY_MS = 30 * 60 * 1000;
 const STALE_JOB_MS = 15 * 60 * 1000;
 const MAX_RECORDING_BYTES = 100 * 1024 * 1024;
 const MAX_RECORDING_REDIRECTS = 3;
@@ -176,7 +178,7 @@ export async function enqueueAutonomousLeadCall(leadId: string, leadHasConsent: 
     status: "PENDING",
     dedupeKey: `lead-ai-call:${leadId}:${lead.contactConsentAt.getTime()}`,
     runAt: nextAllowedCallAt(new Date(), 30_000, settings.workingStart, settings.workingEnd),
-    maxAttempts: 2,
+    maxAttempts: DEFAULT_MAX_CALL_ATTEMPTS,
     payload: { trigger: "new_lead", manual: false },
   }).onConflictDoNothing({ target: automationJobs.dedupeKey }).returning({ _id: automationJobs._id });
   return job ? "QUEUED" : "ALREADY_QUEUED";
@@ -214,7 +216,7 @@ export async function enqueueManualAiCall(
     status: "PENDING",
     dedupeKey: `manual-ai-call:${lead._id}:${cryptoRandomId()}`,
     runAt,
-    maxAttempts: 1,
+    maxAttempts: DEFAULT_MAX_CALL_ATTEMPTS,
     payload: { trigger: options.trigger ?? "admin_requested", manual: true, actorUserId },
   }).returning();
   return job;
@@ -240,6 +242,10 @@ export async function cancelPendingLeadCalls(leadId: string): Promise<void> {
 
 function bolnaApiUrl(pathname: string): string {
   return `https://api.bolna.ai${pathname}`;
+}
+
+function isTransientCallError(message: string): boolean {
+  return /HTTP\s+(429|5\d\d)|timeout|timed out|network|ECONNRESET|EAI_AGAIN|ETIMEDOUT|ENOTFOUND|fetch failed|rate limit|temporar|overloaded/i.test(message);
 }
 
 function sanitizeCallDiagnostic(value: string): string {
@@ -395,12 +401,37 @@ async function callBolna(job: IAutomationJob): Promise<void> {
     const rawMessage = error instanceof Error ? error.message : "Provider call request failed.";
     const message = sanitizeCallDiagnostic(rawMessage) || "Provider call request failed.";
     const permissionWithdrawn = /permission was withdrawn/i.test(message);
+    const shouldRetry = !permissionWithdrawn
+      && isTransientCallError(message)
+      && job.attemptCount < job.maxAttempts
+      && (isManual || settings.autoCallNewLeads);
     await db.update(calls).set({ status: permissionWithdrawn ? "CANCELED" : "FAILED", endedAt: new Date(), updatedAt: new Date() }).where(eq(calls._id, call._id));
-    await db.update(automationJobs).set({
-      status: permissionWithdrawn ? "CANCELED" : "FAILED",
-      lastError: message.slice(0, 500),
-      updatedAt: new Date(),
-    }).where(eq(automationJobs._id, job._id));
+    if (shouldRetry) {
+      const nextRunAt = nextAllowedCallAt(new Date(), TRANSIENT_FAILURE_RETRY_DELAY_MS, settings.workingStart, settings.workingEnd);
+      await db.update(automationJobs).set({
+        status: "PENDING",
+        runAt: nextRunAt,
+        lastError: `Attempt ${job.attemptCount}/${job.maxAttempts} failed (${message.slice(0, 260)}). Automatic retry scheduled.`,
+        updatedAt: new Date(),
+      }).where(eq(automationJobs._id, job._id));
+      await db.update(buyerCrmLeads).set({
+        lastCallOutcome: "RETRY_SCHEDULED",
+        nextFollowUpAt: nextRunAt,
+        updatedAt: new Date(),
+      }).where(eq(buyerCrmLeads._id, lead._id));
+      await db.insert(buyerCrmActivities).values({
+        leadId: lead._id,
+        actorUserId: null,
+        type: "CALL",
+        content: `AI call attempt ${job.attemptCount}/${job.maxAttempts} failed temporarily. Automatically rescheduled for ${nextRunAt.toISOString()}.`,
+      });
+    } else {
+      await db.update(automationJobs).set({
+        status: permissionWithdrawn ? "CANCELED" : "FAILED",
+        lastError: message.slice(0, 500),
+        updatedAt: new Date(),
+      }).where(eq(automationJobs._id, job._id));
+    }
     console.warn("[call-automation] Could not start the queued AI call:", message);
   }
 }
@@ -472,12 +503,88 @@ export function startCallAutomationScheduler(): void {
   setInterval(run, 15_000).unref();
 }
 
+function neverCalledOpenLeadCondition() {
+  return and(
+    eq(buyerCrmLeads.aiAttemptCount, 0),
+    sql`${buyerCrmLeads.status} NOT IN ('CONVERTED','LOST')`,
+    sql`NOT EXISTS (
+      SELECT 1 FROM "automation_jobs" aj
+      WHERE aj."lead_id" = ${buyerCrmLeads._id}
+        AND aj."job_type" = 'AI_CALL'
+        AND aj."status" IN ('PENDING', 'RUNNING')
+    )`,
+    sql`NOT EXISTS (
+      SELECT 1 FROM "calls" c
+      WHERE c."buyer_crm_lead_id" = ${buyerCrmLeads._id}
+        AND c."provider" = 'bolna'
+    )`,
+  )!;
+}
+
+export async function enqueueNeverCalledLeads(actorUserId: string, rawLimit = 100) {
+  const limit = Math.max(1, Math.min(100, Math.floor(Number(rawLimit) || 100)));
+  if (!getCallAutomationConfigStatus().configured) {
+    throw new Error("Autonomous calling is not configured on the server yet.");
+  }
+  const db = getDb();
+  const eligibleCondition = and(
+    neverCalledOpenLeadCondition(),
+    eq(buyerCrmLeads.contactConsent, true),
+    isNotNull(buyerCrmLeads.contactConsentAt),
+    sql`length(trim(coalesce(${buyerCrmLeads.consentBasis}, ''))) > 0`,
+  )!;
+  const leads = await db.select().from(buyerCrmLeads)
+    .where(eligibleCondition)
+    .orderBy(asc(buyerCrmLeads.createdAt))
+    .limit(limit);
+
+  const result = {
+    requested: leads.length,
+    queued: 0,
+    skippedInvalidOrClosed: 0,
+    skippedAlreadyCalledOrQueued: 0,
+    skippedConfiguration: 0,
+    failed: 0,
+    remainingEligible: 0,
+  };
+
+  for (const lead of leads) {
+    try {
+      await enqueueManualAiCall(lead, actorUserId, {
+        delayMs: result.queued * 90_000,
+        trigger: "admin_backfill_never_called",
+      });
+      result.queued += 1;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : "";
+      if (/last two hours|already has an AI call waiting/i.test(reason)) result.skippedAlreadyCalledOrQueued += 1;
+      else if (/valid Indian mobile|closed/i.test(reason)) result.skippedInvalidOrClosed += 1;
+      else if (/not configured/i.test(reason)) result.skippedConfiguration += 1;
+      else result.failed += 1;
+    }
+  }
+
+  const [remaining] = await db.select({ count: count() }).from(buyerCrmLeads).where(eligibleCondition);
+  result.remainingEligible = Number(remaining?.count ?? 0);
+  return result;
+}
+
 export async function getCallAutomationDashboard() {
   const db = getDb();
   const settings = await getCallAutomationSettings();
   const config = getCallAutomationConfigStatus();
   const [pending] = await db.select({ count: count() }).from(automationJobs).where(and(eq(automationJobs.jobType, "AI_CALL"), eq(automationJobs.status, "PENDING")));
   const [failed] = await db.select({ count: count() }).from(automationJobs).where(and(eq(automationJobs.jobType, "AI_CALL"), eq(automationJobs.status, "FAILED")));
+  const [neverCalledEligible] = await db.select({ count: count() }).from(buyerCrmLeads).where(and(
+    neverCalledOpenLeadCondition(),
+    eq(buyerCrmLeads.contactConsent, true),
+    isNotNull(buyerCrmLeads.contactConsentAt),
+    sql`length(trim(coalesce(${buyerCrmLeads.consentBasis}, ''))) > 0`,
+  ));
+  const [neverCalledMissingConsent] = await db.select({ count: count() }).from(buyerCrmLeads).where(and(
+    neverCalledOpenLeadCondition(),
+    sql`NOT (${buyerCrmLeads.contactConsent} = true AND ${buyerCrmLeads.contactConsentAt} IS NOT NULL AND length(trim(coalesce(${buyerCrmLeads.consentBasis}, ''))) > 0)`,
+  ));
   const followUpLeads = await db.select({
     _id: buyerCrmLeads._id,
     fullName: buyerCrmLeads.fullName,
@@ -493,7 +600,15 @@ export async function getCallAutomationDashboard() {
   }).from(buyerCrmLeads).leftJoin(projects, eq(projects._id, buyerCrmLeads.projectId))
     .where(and(eq(buyerCrmLeads.followUpRequired, true), sql`${buyerCrmLeads.status} NOT IN ('CONVERTED','LOST')`))
     .orderBy(asc(buyerCrmLeads.nextFollowUpAt), desc(buyerCrmLeads.interestLevel), desc(buyerCrmLeads.updatedAt)).limit(50);
-  return { settings, config, pendingJobs: Number(pending?.count ?? 0), failedJobs: Number(failed?.count ?? 0), followUpLeads };
+  return {
+    settings,
+    config,
+    pendingJobs: Number(pending?.count ?? 0),
+    failedJobs: Number(failed?.count ?? 0),
+    neverCalledEligibleCount: Number(neverCalledEligible?.count ?? 0),
+    neverCalledMissingConsentCount: Number(neverCalledMissingConsent?.count ?? 0),
+    followUpLeads,
+  };
 }
 
 function flattenValues(value: unknown, result: Record<string, unknown> = {}): Record<string, unknown> {
@@ -678,26 +793,43 @@ async function updateInterestedLead(call: typeof calls.$inferSelect, execution: 
   const telephony = execution.telephony_data ?? execution.telephonyData ?? {};
   const transcript = escapeText(execution.transcript, 50_000);
   const summary = escapeText(execution.summary ?? execution.call_summary ?? flattened.call_summary, 3000);
-  const outcome = firstText(flattened, ["call_outcome", "outcome", "disposition"], 120)?.toUpperCase().replace(/[ -]/g, "_") ?? null;
+  const rawOutcome = firstText(flattened, ["call_outcome", "outcome", "disposition"], 120)?.toUpperCase().replace(/[ -]/g, "_") ?? null;
   const interest = normalizedInterest(flattened);
   const interested = interest === "HOT" || interest === "WARM";
-  const siteVisitRequested = yes(flattened.site_visit_requested) || ["SITE_VISIT_BOOKED", "SITE_VISIT_REQUESTED"].includes(outcome ?? "");
-  const callbackRequested = yes(flattened.followup_requested) || yes(flattened.callback_requested) || outcome === "CALLBACK_REQUESTED";
-  const followUpRequired = interested || siteVisitRequested || callbackRequested;
+  const siteVisitScheduled = yes(flattened.site_visit_requested)
+    || yes(flattened.site_visit_booked)
+    || ["SITE_VISIT_BOOKED", "SITE_VISIT_SCHEDULED", "SITE_VISIT_REQUESTED"].includes(rawOutcome ?? "");
+  const callbackRequested = yes(flattened.followup_requested)
+    || yes(flattened.callback_requested)
+    || ["CALLBACK_REQUESTED", "FOLLOW_UP_REQUESTED", "SCHEDULED_CALLBACK"].includes(rawOutcome ?? "");
+  const explicitNotInterested = interest === "NOT_INTERESTED" || ["WRONG_NUMBER", "DO_NOT_CONTACT", "DNC", "NOT_INTERESTED"].includes(rawOutcome ?? "");
+  const followUpRequired = !explicitNotInterested && (interested || siteVisitScheduled || callbackRequested);
+  const outcome = rawOutcome ?? (
+    siteVisitScheduled
+      ? "SITE_VISIT_BOOKED"
+      : callbackRequested
+        ? "CALLBACK_REQUESTED"
+        : explicitNotInterested
+          ? "NOT_INTERESTED"
+          : interested
+            ? "INTERESTED"
+            : interest === "COLD"
+              ? "COLD"
+              : "COMPLETED"
+  );
   const answers = flattenValues(flattened.buyer_answers ?? flattened.answers ?? sourceData);
   const budget = firstText(answers, ["budget", "budget_range", "budgetrange"], 120);
   const location = firstText(answers, ["preferred_location", "preferredlocation", "locality", "location"], 160);
   const propertyType = firstText(answers, ["property_type", "propertytype", "property_type_bhk", "plot_bhk"], 100);
   const timeline = firstText(answers, ["timeline", "purchase_timeline", "purchasetimeline"], 100);
-  const reason = summary ?? (siteVisitRequested ? "Buyer asked to arrange a site visit." : callbackRequested ? "Buyer requested a callback." : followUpRequired ? "AI call marked this buyer as interested." : null);
+  const reason = summary ?? (siteVisitScheduled ? "Buyer scheduled or requested a site visit." : callbackRequested ? "Buyer requested a callback." : followUpRequired ? "AI call marked this buyer as interested." : null);
   const extractedDate = firstText(flattened, ["followup_requested_at", "preferred_visit_date", "callback_at", "callback_time"], 100);
   const parsedDate = extractedDate ? new Date(extractedDate) : null;
   const nextFollowUpAt = followUpRequired
     ? (parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : nextAllowedCallAt(new Date(), 30 * 60_000))
     : null;
-  const explicitNotInterested = interest === "NOT_INTERESTED" || ["WRONG_NUMBER", "DO_NOT_CONTACT", "DNC"].includes(outcome ?? "");
   const update: Partial<typeof buyerCrmLeads.$inferInsert> = {
-    interestLevel: interest,
+    interestLevel: explicitNotInterested ? "NOT_INTERESTED" : interest,
     followUpRequired,
     followUpReason: followUpRequired ? reason : explicitNotInterested ? "Buyer declined further property follow-up." : lead.followUpReason,
     lastAiCallSummary: summary,
@@ -709,14 +841,19 @@ async function updateInterestedLead(call: typeof calls.$inferSelect, execution: 
   if (location) update.preferredLocation = location;
   if (propertyType) update.propertyType = propertyType;
   if (timeline) update.purchaseTimeline = timeline;
-  if (followUpRequired && ["NEW", "CONTACTED"].includes(lead.status)) update.status = "QUALIFIED";
-  if (explicitNotInterested) {
+  if (siteVisitScheduled && ["NEW", "CONTACTED", "QUALIFIED"].includes(lead.status)) {
+    update.status = "SITE_VISIT_SCHEDULED";
+  } else if ((interested || callbackRequested) && ["NEW", "CONTACTED"].includes(lead.status)) {
+    update.status = "QUALIFIED";
+  } else if (explicitNotInterested) {
     update.followUpRequired = false;
     update.nextFollowUpAt = null;
     update.contactConsent = false;
     update.contactConsentAt = null;
-    if (["NEW", "CONTACTED"].includes(lead.status)) update.status = "LOST";
+    if (["NEW", "CONTACTED", "QUALIFIED"].includes(lead.status)) update.status = "LOST";
     await cancelPendingLeadCalls(lead._id);
+  } else if (lead.status === "NEW") {
+    update.status = "CONTACTED";
   }
 
   await db.update(calls).set({
@@ -742,32 +879,69 @@ async function updateInterestedLead(call: typeof calls.$inferSelect, execution: 
     if (recipients.length) {
       await createNotifications(recipients, {
         type: "general",
-        title: interest === "HOT" || siteVisitRequested ? "Priority buyer follow-up" : "Buyer follow-up requested",
+        title: interest === "HOT" || siteVisitScheduled ? "Priority buyer follow-up" : "Buyer follow-up requested",
         message: `${lead.fullName}${lead.projectId ? " is interested in this project." : " requested a sales follow-up."}${summary ? ` ${summary.slice(0, 220)}` : ""}`,
         data: { href: "/employee/dashboard?tab=buyer_leads", leadId: lead._id, callId: call._id },
-        priority: interest === "HOT" || siteVisitRequested ? "high" : "normal",
+        priority: interest === "HOT" || siteVisitScheduled ? "high" : "normal",
         dedupeKey: `ai-follow-up:${call._id}`,
       }).catch(() => []);
     }
   }
 }
 
-async function scheduleMissedCallRetry(call: typeof calls.$inferSelect): Promise<void> {
+async function scheduleMissedCallRetry(
+  call: typeof calls.$inferSelect,
+  outcomeLabel = "NO_ANSWER",
+  delayMs = RETRY_DELAY_MS,
+): Promise<void> {
   if (!call.automationJobId) return;
   const db = getDb();
   const [job] = await db.select().from(automationJobs).where(eq(automationJobs._id, call.automationJobId)).limit(1);
   if (!job) return;
   const settings = await getCallAutomationSettings();
+  const now = new Date();
   if (job.attemptCount < job.maxAttempts && (job.payload?.manual === true || settings.autoCallNewLeads)) {
+    const nextRunAt = nextAllowedCallAt(now, delayMs, settings.workingStart, settings.workingEnd);
     await db.update(automationJobs).set({
       status: "PENDING",
-      runAt: nextAllowedCallAt(new Date(), RETRY_DELAY_MS, settings.workingStart, settings.workingEnd),
-      lastError: "The buyer did not answer. One retry has been scheduled within calling hours.",
-      updatedAt: new Date(),
+      runAt: nextRunAt,
+      lastError: `Attempt ${job.attemptCount}/${job.maxAttempts} ended with ${outcomeLabel}. Automatic retry scheduled within calling hours.`,
+      updatedAt: now,
     }).where(eq(automationJobs._id, job._id));
+    if (call.buyerCrmLeadId) {
+      await db.update(buyerCrmLeads).set({
+        lastCallOutcome: outcomeLabel,
+        nextFollowUpAt: nextRunAt,
+        updatedAt: now,
+      }).where(eq(buyerCrmLeads._id, call.buyerCrmLeadId));
+      await db.insert(buyerCrmActivities).values({
+        leadId: call.buyerCrmLeadId,
+        actorUserId: null,
+        type: "CALL",
+        content: `AI call did not connect (${outcomeLabel}). Attempt ${job.attemptCount}/${job.maxAttempts} — next retry automatically scheduled for ${nextRunAt.toISOString()}.`,
+      });
+    }
     return;
   }
-  await db.update(automationJobs).set({ status: "FAILED", lastError: "Call was unanswered and the retry limit was reached.", updatedAt: new Date() }).where(eq(automationJobs._id, job._id));
+  await db.update(automationJobs).set({
+    status: "FAILED",
+    lastError: `Call ended with ${outcomeLabel} and the retry limit (${job.maxAttempts}) was reached.`,
+    updatedAt: now,
+  }).where(eq(automationJobs._id, job._id));
+  if (call.buyerCrmLeadId) {
+    await db.update(buyerCrmLeads).set({
+      lastCallOutcome: outcomeLabel,
+      followUpRequired: true,
+      followUpReason: `AI call did not connect (${outcomeLabel}) after ${job.attemptCount} attempts. Follow up manually.`,
+      updatedAt: now,
+    }).where(eq(buyerCrmLeads._id, call.buyerCrmLeadId));
+    await db.insert(buyerCrmActivities).values({
+      leadId: call.buyerCrmLeadId,
+      actorUserId: null,
+      type: "CALL",
+      content: `AI call did not connect (${outcomeLabel}). All ${job.maxAttempts} attempts completed — marked for manual follow-up.`,
+    });
+  }
 }
 
 async function persistBolnaExecution(
@@ -814,7 +988,7 @@ async function persistBolnaExecution(
   }
 
   if (status === "NO_ANSWER" || status === "BUSY") {
-    await scheduleMissedCallRetry({ ...call, status } as typeof calls.$inferSelect);
+    await scheduleMissedCallRetry({ ...call, status } as typeof calls.$inferSelect, status, RETRY_DELAY_MS);
     return;
   }
 
@@ -822,6 +996,10 @@ async function persistBolnaExecution(
     const providerReason = sanitizeCallDiagnostic(String(
       execution.error_message ?? execution.error ?? "Provider call ended with " + status.toLowerCase() + "."
     ));
+    if (["FAILED", "STOPPED"].includes(status) && isTransientCallError(providerReason)) {
+      await scheduleMissedCallRetry({ ...call, status } as typeof calls.$inferSelect, status, TRANSIENT_FAILURE_RETRY_DELAY_MS);
+      return;
+    }
     await db.update(automationJobs).set({
       status: "FAILED",
       lastError: (providerReason || "Provider call ended with " + status.toLowerCase() + ".").slice(0, 500),

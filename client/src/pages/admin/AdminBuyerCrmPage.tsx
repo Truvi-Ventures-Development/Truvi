@@ -90,6 +90,12 @@ type Lead = {
   contactConsent: boolean;
   contactConsentAt: string | null;
   consentBasis: string | null;
+  interestLevel?: string | null;
+  followUpRequired?: boolean;
+  followUpReason?: string | null;
+  lastAiCallSummary?: string | null;
+  lastCallOutcome?: string | null;
+  aiAttemptCount?: number;
   formAnswers?: Record<string, string> | null;
   nextFollowUpAt: string | null;
   assignedTo: { _id: string; name: string } | null;
@@ -341,6 +347,8 @@ type CallAutomationSnapshot = {
   config: { configured: boolean; bolnaConfigured: boolean; webhookConfigured: boolean; missing: string[] };
   pendingJobs: number;
   failedJobs: number;
+  neverCalledEligibleCount?: number;
+  neverCalledMissingConsentCount?: number;
   followUpLeads: Array<{
     _id: string;
     fullName: string;
@@ -411,6 +419,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
   const [automationLoading, setAutomationLoading] = useState(false);
   const [automationSaving, setAutomationSaving] = useState(false);
   const [aiQueueingLeadId, setAiQueueingLeadId] = useState<string | null>(null);
+  const [queueingNeverCalled, setQueueingNeverCalled] = useState(false);
   const [callDetail, setCallDetail] = useState<CallDetail | null>(null);
   const [callDetailLoadingId, setCallDetailLoadingId] = useState<string | null>(null);
   const callTranscriptMessages = useMemo(
@@ -520,6 +529,22 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
       toast.error(error?.response?.data?.error || "Could not queue this AI call.");
     } finally {
       setAiQueueingLeadId(null);
+    }
+  }
+
+  async function queueNeverCalledLeadsBatch() {
+    setQueueingNeverCalled(true);
+    try {
+      const res = await api.post("/admin/calls/automation/queue-never-called", { limit: 100 });
+      toast.success(res.data.message || `Queued ${res.data.queued ?? 0} never-called lead(s).`);
+      if (res.data.skippedInvalidOrClosed > 0 || res.data.failed > 0) {
+        toast.error(`Skipped invalid/closed: ${res.data.skippedInvalidOrClosed ?? 0}, failed: ${res.data.failed ?? 0}.`);
+      }
+      await Promise.all([loadCallAutomation(), loadCalls(), loadLeads()]);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.error || "Could not queue never-called leads.");
+    } finally {
+      setQueueingNeverCalled(false);
     }
   }
 
@@ -1184,7 +1209,8 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
         `CSV import complete! Added ${inserted} leads; ${attributed} linked to projects and ${unassigned} left unassigned (${duplicates} duplicates out of ${totalRows} rows).`
       );
       if (aiCalls?.requested) {
-        toast.success(`AI calling queue: ${aiCalls.queued} queued; ${aiCalls.skippedConsent} skipped without recorded consent.`);
+        const skippedConsentCount = aiCalls.skippedNoConsent ?? aiCalls.skippedConsent ?? 0;
+        toast.success(`AI calling queue: ${aiCalls.queued} queued; ${skippedConsentCount} skipped without recorded consent.`);
       }
       if (aiCalls?.skippedConfiguration > 0) {
         toast.error(`AI calling is not configured. Missing: ${(aiCalls.configurationMissing ?? []).join(", ") || "server calling configuration"}.`);
@@ -1982,6 +2008,40 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                                 <Clock3 size={11} /> {dateTimeLabel(row.nextFollowUpAt)}
                               </p>
                             )}
+                            {(row.interestLevel && row.interestLevel !== "UNKNOWN" || row.lastCallOutcome || (row.aiAttemptCount ?? 0) > 0) && (
+                              <div className="mt-1.5 flex flex-wrap gap-1">
+                                {row.interestLevel && row.interestLevel !== "UNKNOWN" && (
+                                  <span
+                                    className={`rounded-full border px-1.5 py-0.5 text-[10px] font-medium ${
+                                      row.interestLevel === "HOT"
+                                        ? "border-emerald-400/30 bg-emerald-400/10 text-emerald-200"
+                                        : row.interestLevel === "WARM"
+                                          ? "border-amber-400/30 bg-amber-400/10 text-amber-200"
+                                          : row.interestLevel === "NOT_INTERESTED"
+                                            ? "border-rose-400/30 bg-rose-400/10 text-rose-200"
+                                            : "border-white/10 bg-white/5 text-muted-foreground"
+                                    }`}
+                                  >
+                                    {row.interestLevel.replace(/_/g, " ")}
+                                  </span>
+                                )}
+                                {row.lastCallOutcome && (
+                                  <span className="rounded-full border border-sky-400/25 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-200">
+                                    {row.lastCallOutcome.replace(/_/g, " ")}
+                                  </span>
+                                )}
+                                {(row.aiAttemptCount ?? 0) > 0 && (
+                                  <span className="rounded-full border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                    {row.aiAttemptCount} AI {row.aiAttemptCount === 1 ? "call" : "calls"}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {row.lastAiCallSummary && (
+                              <p className="mt-1 line-clamp-2 max-w-[200px] text-[10px] text-muted-foreground" title={row.lastAiCallSummary}>
+                                {row.lastAiCallSummary}
+                              </p>
+                            )}
                           </td>
 
                           {/* Actions: One-click WhatsApp & Call */}
@@ -2162,7 +2222,7 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-muted-foreground">
-                    New leads with recorded permission only · {callAutomation.settings.workingStart}–{callAutomation.settings.workingEnd} IST · one retry after two hours if unanswered.
+                    New leads with recorded permission only · {callAutomation.settings.workingStart}–{callAutomation.settings.workingEnd} IST · up to 2 automatic retries (2h gap if unanswered, 30m for temporary errors).
                   </p>
                 </div>
                 <button
@@ -2183,10 +2243,29 @@ export default function AdminBuyerCrmPage({ defaultTab }: { defaultTab?: "pipeli
                 </div>
               )}
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
                   <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Queue</p>
                   <p className="mt-1 text-lg font-semibold">{callAutomation.pendingJobs} pending <span className="text-sm font-normal text-muted-foreground">· {callAutomation.failedJobs} failed</span></p>
+                </div>
+                <div className="rounded-xl border border-violet-400/20 bg-violet-400/[0.04] p-3">
+                  <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Never AI-called (older leads)</p>
+                  <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-lg font-semibold text-violet-100">{callAutomation.neverCalledEligibleCount ?? 0} <span className="text-xs font-normal text-muted-foreground">eligible</span></p>
+                    <button
+                      type="button"
+                      onClick={() => void queueNeverCalledLeadsBatch()}
+                      disabled={queueingNeverCalled || !callAutomation.config.configured || (callAutomation.neverCalledEligibleCount ?? 0) === 0}
+                      className="rounded-lg border border-violet-400/30 bg-violet-400/15 px-2.5 py-1 text-[11px] font-semibold text-violet-100 hover:bg-violet-400/25 disabled:cursor-not-allowed disabled:opacity-45"
+                    >
+                      {queueingNeverCalled ? "Queueing…" : "Call never-called (up to 100)"}
+                    </button>
+                  </div>
+                  {(callAutomation.neverCalledMissingConsentCount ?? 0) > 0 && (
+                    <p className="mt-1 text-[11px] text-muted-foreground">
+                      {callAutomation.neverCalledMissingConsentCount} other never-called lead(s) need recorded consent before calling.
+                    </p>
+                  )}
                 </div>
                 <div className="rounded-xl border border-white/10 bg-white/[0.02] p-3">
                   <p className="text-[10px] uppercase tracking-wider text-muted-foreground">Safety</p>

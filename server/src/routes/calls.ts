@@ -12,6 +12,7 @@ import { getTelephonyProvider } from "../services/telephony";
 import {
   applyBolnaWebhook,
   enqueueManualAiCall,
+  enqueueNeverCalledLeads,
   getBolnaRecordingBody,
   getCallAutomationDashboard,
   getCallAutomationSettings,
@@ -149,6 +150,21 @@ router.patch("/admin/calls/automation", authenticate, requireRole("ADMIN"), asyn
     return res.json({ settings, config: getCallAutomationConfigStatus() });
   } catch (error) {
     return res.status(409).json({ error: error instanceof Error ? error.message : "Could not update calling settings." });
+  }
+});
+
+router.post("/admin/calls/automation/queue-never-called", authenticate, requireRole("ADMIN"), async (req: AuthedRequest, res) => {
+  const limit = Number(req.body?.limit ?? 100);
+  try {
+    const result = await enqueueNeverCalledLeads(req.user!.userId, Number.isFinite(limit) ? limit : 100);
+    return res.status(200).json({
+      ...result,
+      message: result.queued > 0
+        ? `Queued ${result.queued} never-called consented lead(s). Calls are staggered by 90 seconds within calling hours.`
+        : "No eligible never-called consented leads were queued.",
+    });
+  } catch (error) {
+    return res.status(409).json({ error: error instanceof Error ? error.message : "Could not queue never-called leads." });
   }
 });
 
