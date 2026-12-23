@@ -440,6 +440,12 @@ router.get("/admin/leads", requireRole("ADMIN", "EMPLOYEE"), async (req: AuthedR
     contactConsent: buyerCrmLeads.contactConsent,
     contactConsentAt: buyerCrmLeads.contactConsentAt,
     consentBasis: buyerCrmLeads.consentBasis,
+    interestLevel: buyerCrmLeads.interestLevel,
+    followUpRequired: buyerCrmLeads.followUpRequired,
+    followUpReason: buyerCrmLeads.followUpReason,
+    lastAiCallSummary: buyerCrmLeads.lastAiCallSummary,
+    lastCallOutcome: buyerCrmLeads.lastCallOutcome,
+    aiAttemptCount: buyerCrmLeads.aiAttemptCount,
     formAnswers: buyerCrmLeads.formAnswers,
     nextFollowUpAt: buyerCrmLeads.nextFollowUpAt,
     assignedToId: buyerCrmLeads.assignedToId,
@@ -1929,8 +1935,17 @@ router.post("/admin/import-leads-csv", requireRole("ADMIN"), upload.single("file
     const rawTime = createdTimeKey ? row[createdTimeKey] : null;
     const rawCreatedAt = rawTime ? new Date(String(rawTime)) : new Date();
     const createdAt = isNaN(rawCreatedAt.getTime()) ? new Date() : rawCreatedAt;
-    const consentField = ["contact_consent", "consent_to_contact", "marketing_consent", "agree_to_contact", "consent"]
-      .map((field) => fields.get(field)).find(Boolean);
+    const consentField = [
+      "contact_consent",
+      "consent_to_contact",
+      "marketing_consent",
+      "agree_to_contact",
+      "consent",
+      "consent_status",
+      "call_consent",
+      "whatsapp_consent",
+      "permission_to_contact",
+    ].map((field) => fields.get(field)).find(Boolean);
     const consentGranted = Boolean(consentField && /^(?:yes\b|true\b|1$|i\s+agree\b|agree(?:d)?\b|opt[\s-]?in\b)/i.test(consentField.trim()));
     const consentDenied = Boolean(consentField && /^(?:no\b|false\b|0$|stop\b|unsubscribe\b|do not contact\b|not agreed\b)/i.test(consentField.trim()));
 
